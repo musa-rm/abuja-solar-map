@@ -1,0 +1,859 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="description" content="Pilot map of solar PV systems in Abuja (FCT, Nigeria), found in satellite imagery and checked by people. Capacity is estimated from measured panel area.">
+<meta name="theme-color" content="#0b7a5a">
+<title>Abuja Solar Map · DeepSolar Nigeria pilot</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="icon" href="favicon.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="config.js"></script>
+<style>
+:root{
+  --bg:#f4f6f5; --panel:#ffffff; --panel2:#f1f4f3; --ink:#15201c; --ink2:#4b5a54; --ink3:#6c7c75;
+  --line:#dfe5e2; --accent:#0b7a5a; --accent-ink:#ffffff; --accent-soft:#e3f2ec;
+  --roof:#ffb000; --ground:#00c2b2;
+  --shadow:0 2px 12px rgba(10,30,20,.14); --radius:12px;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0f1513; --panel:#161e1b; --panel2:#1d2723; --ink:#e8efec; --ink2:#b3c2bb; --ink3:#8d9e97;
+    --line:#2b3732; --accent:#3cc49a; --accent-ink:#06231a; --accent-soft:#183329;
+    --shadow:0 2px 14px rgba(0,0,0,.5);
+  }
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;overflow:hidden}
+#app{position:fixed;inset:0;display:flex}
+#panel{width:390px;flex:0 0 390px;height:100%;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;z-index:1000;box-shadow:var(--shadow)}
+#map{flex:1;height:100%;background:#1b1f1d}
+#loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#cfd8d4;font-size:14px;z-index:500;pointer-events:none;text-align:center;padding:20px}
+.ph{padding:14px 16px 10px;border-bottom:1px solid var(--line)}
+.ph h1{font-size:16px;margin:0 0 2px;font-weight:650;letter-spacing:.1px}
+.ph .sub{font-size:12px;color:var(--ink3)}
+.search{display:flex;gap:6px;margin-top:10px}
+.search input{flex:1;min-width:0;padding:9px 12px;border-radius:22px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font:inherit;outline:none}
+.search input:focus{border-color:var(--accent)}
+.search button{border:0;border-radius:22px;padding:0 14px;background:var(--accent);color:var(--accent-ink);font:inherit;font-weight:600;cursor:pointer}
+.msg{font-size:12px;color:var(--ink3);min-height:16px;margin-top:4px}
+.scroll{flex:1;overflow:auto;padding:12px 16px 24px;-webkit-overflow-scrolling:touch}
+.handle{display:none}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.kpi{background:var(--panel2);border-radius:10px;padding:10px 12px}
+.kpi.wide{grid-column:1/-1}
+.kpi .v{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.3px}
+.kpi .l{font-size:12px;color:var(--ink2)}
+.kpi .s{font-size:12px;color:var(--ink3);font-variant-numeric:tabular-nums}
+.ctx{font-size:12.5px;color:var(--ink2);background:var(--accent-soft);border-radius:10px;padding:9px 11px;margin:10px 0 4px}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--ink3);margin:18px 0 8px;font-weight:650}
+.seg{display:flex;background:var(--panel2);border-radius:9px;padding:3px;gap:2px}
+.seg button{flex:1;border:0;background:transparent;color:var(--ink2);padding:6px 4px;border-radius:7px;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
+.seg button.on{background:var(--panel);color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+#baseSeg{flex-wrap:wrap}#baseSeg button{flex:1 1 45%}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.chip{display:flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:16px;padding:4px 10px 4px 7px;font:inherit;font-size:12.5px;cursor:pointer;font-variant-numeric:tabular-nums}
+.chip .dot{border-radius:50%;background:var(--roof);border:1.5px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.25);flex:0 0 auto}
+.chip.off{opacity:.45}
+.chip .n{color:var(--ink3)}
+select{width:100%;margin-top:8px;padding:8px 10px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font:inherit}
+.row2{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.togs{display:flex;flex-direction:column;align-items:flex-start;gap:7px}
+.tog{display:flex;align-items:center;gap:7px;font-size:13px;color:var(--ink2);cursor:pointer;user-select:none}
+.tog input{accent-color:var(--accent);width:16px;height:16px}
+.tog.dis{opacity:.6;cursor:default}
+.tnote{font-size:11.5px;color:var(--ink3);margin:-3px 0 0 23px}
+.linkbtn{border:0;background:none;color:var(--accent);font:inherit;font-size:12.5px;cursor:pointer;padding:0;font-weight:600}
+table{width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums}
+th{font-weight:600;color:var(--ink3);text-align:right;padding:5px 4px;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+td{text-align:right;padding:6px 4px;border-bottom:1px solid var(--line)}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:var(--panel2)}
+tr.sel td{font-weight:650;color:var(--accent)}
+tfoot td{font-weight:650;border-bottom:0}
+.list{list-style:none;margin:0;padding:0}
+.list li{display:flex;align-items:center;gap:10px;padding:7px 4px;border-bottom:1px solid var(--line);cursor:pointer;font-size:13px}
+.list li:hover{background:var(--panel2)}
+.list .rk{width:20px;color:var(--ink3);font-variant-numeric:tabular-nums}
+.list .kw{margin-left:auto;font-weight:650;font-variant-numeric:tabular-nums;white-space:nowrap}
+.list .meta{color:var(--ink3);font-size:12px}
+.legend{font-size:12px;color:var(--ink2);display:grid;gap:6px}
+.legend .it{display:flex;align-items:center;gap:8px}
+.sw{width:12px;height:12px;border-radius:50%;border:1.5px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.3);flex:0 0 auto;background:var(--roof)}
+.sw.sq{border-radius:2px;border:2px solid #111;background:var(--ground)}
+.sw.tile{border-radius:0;background:transparent;border:1.5px solid #00e5ff;box-shadow:0 0 0 1px rgba(0,0,0,.4)}
+.sw.tiled{border-radius:0;background:transparent;border:1.5px dashed #ffffff;box-shadow:0 0 0 1px rgba(0,0,0,.4)}
+.sw.outl{border-radius:2px;border:2px solid #ffd400;background:rgba(255,176,0,.3);box-shadow:none}
+.lab{display:inline-block;background:rgba(17,20,18,.82);color:#fff;font-size:11px;font-weight:600;border-radius:4px;padding:1px 5px;flex:0 0 auto}
+.ramp{display:flex;height:10px;border-radius:3px;overflow:hidden;margin-top:3px}
+.ramp span{flex:1}
+.about{font-size:12.5px;color:var(--ink2);line-height:1.5;margin:0;padding-left:18px}
+.about li{margin-bottom:5px}
+.note{font-size:11.5px;color:var(--ink3);margin-top:14px;line-height:1.45}
+/* site view */
+#siteView{display:none}
+.back{border:0;background:none;color:var(--accent);font:inherit;font-weight:600;cursor:pointer;padding:0;margin-bottom:8px}
+.sh{display:flex;align-items:center;gap:10px}
+.sh .badge{font-size:11.5px;padding:3px 8px;border-radius:12px;background:var(--panel2);color:var(--ink2)}
+.big{font-size:30px;font-weight:750;letter-spacing:-.5px;font-variant-numeric:tabular-nums;margin:6px 0 0}
+.big small{font-size:14px;font-weight:500;color:var(--ink3)}
+.kv{display:grid;grid-template-columns:118px 1fr;gap:7px 10px;font-size:13px;margin-top:12px}
+.kv .k{color:var(--ink3)}
+.kv .v{font-variant-numeric:tabular-nums;word-break:break-word}
+.btns{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid var(--line);background:var(--panel2);color:var(--ink);border-radius:20px;padding:8px 14px;font:inherit;font-size:13px;font-weight:600;cursor:pointer;text-decoration:none}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.gbox{margin-top:8px;background:var(--panel2);border-radius:10px;padding:9px 11px}.gbox .gtxt{font-size:12px;color:var(--ink2)}.gbox .search{margin-top:8px}
+.warn{font-size:12.5px;background:#fff4d6;color:#6b4e00;border-radius:9px;padding:8px 10px;margin-top:12px}
+@media (prefers-color-scheme: dark){.warn{background:#3a3010;color:#f3dc93}}
+/* leaflet tweaks */
+.leaflet-container{font:inherit}
+.cl{display:flex;align-items:center;justify-content:center;border-radius:50%;color:#1b1200;font-weight:700;font-size:12px;border:2px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.5);background:rgba(255,176,0,.92);font-variant-numeric:tabular-nums}
+.lga-label{background:rgba(255,255,255,.92);border:0;border-radius:6px;box-shadow:0 1px 4px rgba(0,0,0,.35);color:#15201c;font-size:11.5px;line-height:1.25;text-align:center;padding:4px 7px}
+.lga-label:before{display:none}
+.leaflet-popup-content{font-size:12.5px;line-height:1.4}
+.leaflet-control-layers{border-radius:10px!important}
+.mapbtn{background:#fff;color:#15201c;border:0;border-radius:8px;box-shadow:0 1px 5px rgba(0,0,0,.35);padding:7px 10px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer}
+/* Google attribution: logo bottom-left, copyright bottom-right, kept apart from other attribution */
+.g-logo{margin:0 0 6px 10px!important;padding-top:10px;line-height:0;pointer-events:auto}
+.g-logo img{height:18px;width:auto;display:block}
+.g-logo .g-word{display:inline-block;line-height:18px;height:18px;font:500 13px/18px Roboto,Arial,sans-serif;color:#fff;text-shadow:0 0 2px #000,0 0 3px #000,0 1px 2px #000;letter-spacing:.1px}
+.g-copy{margin:0!important;background:rgba(255,255,255,.8);color:#222;font:11px/1.35 Roboto,Arial,sans-serif;padding:1px 6px;max-width:min(70vw,560px);text-align:right}
+.g-copy.hide,.g-logo.hide{display:none}
+.leaflet-control-attribution{margin-bottom:4px!important}
+canvas.cap-labels{position:absolute;left:0;top:0;pointer-events:none}
+/* phone: bottom sheet */
+@media (max-width: 760px){
+  #app{display:block}
+  #map{position:absolute;inset:0}
+  #panel{position:absolute;z-index:1100;left:0;right:0;bottom:0;width:auto;height:42vh;border-right:0;border-top-left-radius:16px;border-top-right-radius:16px;transition:height .25s ease;box-shadow:0 -4px 18px rgba(0,0,0,.25)}
+  #panel.full{height:86vh}
+  #panel.min{height:118px}
+  .handle{display:block;width:100%;border:0;background:none;padding:8px 0 0;cursor:pointer}
+  .handle span{display:block;width:44px;height:5px;border-radius:3px;background:var(--line);margin:0 auto}
+  .ph{padding:6px 14px 8px}
+  .ph h1{font-size:15px}
+  .scroll{padding:10px 14px 30px}
+  .leaflet-bottom{bottom:42vh}
+  #panel.full ~ #map .leaflet-bottom{bottom:86vh}
+  #panel.min ~ #map .leaflet-bottom{bottom:118px}
+  #panel.full ~ #map .leaflet-control-scale,#panel.full ~ #map .leaflet-control-attribution{display:none}
+  .g-copy{max-width:62vw}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="panel" aria-label="Dashboard">
+    <button class="handle" id="handle" aria-label="Expand or collapse panel"><span></span></button>
+    <div class="ph">
+      <h1>DeepSolar Nigeria · Abuja solar map</h1>
+      <div class="sub">Solar PV found in satellite imagery of the FCT and checked by people. Pilot for REA.</div>
+      <form class="search" id="searchForm" autocomplete="off">
+        <input id="q" type="search" placeholder="lat, lon  or  tile x/y (z20)" aria-label="Search coordinates, tile ID or area council">
+        <button type="submit">Go</button>
+      </form>
+      <div class="msg" id="msg"></div>
+    </div>
+    <div class="scroll" id="scroll">
+      <div id="dash">
+        <div class="kpis">
+          <div class="kpi"><div class="v" id="kSites">–</div><div class="l">solar sites</div><div class="s" id="kSplit"></div></div>
+          <div class="kpi"><div class="v" id="kArea">–</div><div class="l">panel area, m²</div><div class="s" id="kAreaS"></div></div>
+          <div class="kpi wide"><div class="v" id="kMw">–</div><div class="l">measured capacity (low–high)</div><div class="s" id="kMid"></div></div>
+        </div>
+        <div class="ctx" id="ctx"></div>
+
+        <h2>Filters</h2>
+        <div class="seg" id="kindSeg">
+          <button data-k="all" class="on">All</button><button data-k="roof">Rooftop</button><button data-k="ground">Ground</button>
+        </div>
+        <div class="chips" id="bandChips"></div>
+        <select id="lgaSel" aria-label="Area council"></select>
+        <div class="row2"><button class="linkbtn" id="reset">Reset filters</button></div>
+
+        <h2>Background imagery</h2>
+        <div class="seg" id="baseSeg">
+          <button data-b="gsat">Google satellite</button><button data-b="ghyb">Satellite + roads</button><button data-b="esri">Esri satellite</button><button data-b="street">Street map</button>
+        </div>
+        <div class="msg" id="gStatus"></div>
+        <div id="gBox" class="gbox" style="display:none">
+          <div class="gtxt">Google satellite is the imagery the model looked at. It is sharper and covers the whole FCT. It needs a Google Maps API key with the <b>Map Tiles API</b> turned on. A key you paste here is kept only in this browser.</div>
+          <form id="gForm" class="search" autocomplete="off"><input id="gKey" type="password" placeholder="Paste Google API key" aria-label="Google API key"><button type="submit">Use</button></form>
+          <div class="msg" id="gMsg"></div>
+        </div>
+        <div class="row2"><button class="linkbtn" id="gForget" style="display:none">Forget my Google key on this computer</button></div>
+
+        <h2>Map layers</h2>
+        <div class="togs">
+          <label class="tog"><input type="checkbox" id="tSites" checked> Solar sites</label>
+          <label class="tog"><input type="checkbox" id="tLabels" checked> Capacity labels (from zoom 18)</label>
+          <label class="tog" id="tOutLab"><input type="checkbox" id="tOut" checked> Panel outlines (from zoom 18)</label>
+          <div class="tnote" id="outNote"></div>
+          <label class="tog"><input type="checkbox" id="tTiles"> Site tile squares (from zoom 17)</label>
+          <label class="tog"><input type="checkbox" id="tCov"> Scanned tiles (coverage)</label>
+          <label class="tog"><input type="checkbox" id="tChoro"> Area council totals (shaded)</label>
+          <label class="tog"><input type="checkbox" id="tBnd" checked> FCT and council borders</label>
+        </div>
+
+        <h2>By area council</h2>
+        <table id="lgaTable"><thead><tr><th>Council</th><th>Sites</th><th>MWp</th><th>Share</th></tr></thead><tbody></tbody><tfoot></tfoot></table>
+
+        <h2>Largest systems</h2>
+        <ul class="list" id="topList"></ul>
+
+        <h2>Legend</h2>
+        <div class="legend" id="legend"></div>
+
+        <h2>About this map</h2>
+        <ul class="about" id="about"></ul>
+      </div>
+      <div id="siteView"></div>
+    </div>
+  </aside>
+  <div id="map" role="application" aria-label="Map"><div id="loading">Loading map data…</div></div>
+</div>
+<script>
+(function(){
+"use strict";
+const $=id=>document.getElementById(id);
+function fatal(t){$("loading").textContent=t;}
+if(!window.L){fatal("The map library did not load. Check that the vendor folder was uploaded with the page.");return;}
+if(location.protocol==="file:"){fatal("Open this map through a web server, not as a file. See README_DEPLOY.md (for a quick test: python3 -m http.server in this folder).");return;}
+fetch("data.json?v=b7033c7242").then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.json();})
+  .then(D=>{$("loading").remove();start(D);})
+  .catch(e=>{fatal("Could not load the map data (data.json): "+e.message);if(window.console)console.warn(e);});
+
+function start(D){
+const S=D.site, NS=S.lat.length, Z20=1<<20, T=D.totals;
+const CFG=window.DSN_CONFIG||{};
+const BANDS=[{lo:-1,hi:3,lab:"< 3 kWp"},{lo:3,hi:10,lab:"3–10"},{lo:10,hi:50,lab:"10–50"},{lo:50,hi:200,lab:"50–200"},{lo:200,hi:1e9,lab:"> 200"}];
+const css=getComputedStyle(document.documentElement);
+const ROOF=css.getPropertyValue("--roof").trim()||"#ffb000", GROUND=css.getPropertyValue("--ground").trim()||"#00c2b2";
+const kindCol=i=>S.kind[i]?GROUND:ROOF;
+const KWP_MID=0.185;
+const mid=new Float64Array(NS), band=new Uint8Array(NS);
+for(let i=0;i<NS;i++){mid[i]=S.m2[i]*KWP_MID;let b=0;while(b<4&&mid[i]>=BANDS[b].hi)b++;band[i]=b;}
+const fmt=(v,d)=>v.toLocaleString("en-GB",{minimumFractionDigits:d||0,maximumFractionDigits:d||0});
+const kwFmt=v=>v>=100?fmt(v,0):v>=10?fmt(v,1):fmt(v,2);
+const labFmt=v=>(v>=100?fmt(v,0):fmt(v,1))+" kWp";
+const tileLon=x=>x/Z20*360-180;
+const tileLat=y=>Math.atan(Math.sinh(Math.PI*(1-2*y/Z20)))*180/Math.PI;
+const tileBounds=(x,y)=>L.latLngBounds([tileLat(y+1),tileLon(x)],[tileLat(y),tileLon(x+1)]);
+const gmaps=(lat,lon)=>"https://www.google.com/maps/@"+lat.toFixed(6)+","+lon.toFixed(6)+",40m/data=!3m1!1e3";
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+const byTile=new Map();for(let i=0;i<NS;i++)byTile.set(S.x[i]+"/"+S.y[i],i);
+const cellMap=new Map();for(const c of D.cells)cellMap.set(c[0]+"/"+c[1],c);
+
+// ---------------------------------------------------------------- zoom levels
+const MAX_ZOOM=22, POINT_ZOOM=16, LABEL_ZOOM=18, OUTLINE_ZOOM=18, TILESQ_ZOOM=17, SMALL_MARKER_ZOOM=20, PANELS_ZOOM=21;
+
+// ---------------------------------------------------------------- map
+const map=L.map("map",{zoomControl:false,preferCanvas:true,maxZoom:MAX_ZOOM,minZoom:8,worldCopyJump:false,attributionControl:false});
+L.control.zoom({position:"topright"}).addTo(map);
+// Bottom corners stack upwards in the order controls are added: Google copyright first so it sits lowest.
+const gCopyEl=L.DomUtil.create("div","g-copy leaflet-control hide");
+gCopyEl.setAttribute("aria-label","Google imagery attribution");
+const gLogoEl=L.DomUtil.create("div","g-logo leaflet-control hide");
+gLogoEl.setAttribute("role","img");gLogoEl.setAttribute("aria-label","Google Maps");
+if(typeof CFG.googleLogo==="string"&&CFG.googleLogo.trim()){
+  const im=document.createElement("img");im.alt="Google Maps";im.src=CFG.googleLogo.trim();
+  im.onerror=()=>{gLogoEl.textContent="";gLogoEl.appendChild(gWord());};gLogoEl.appendChild(im);
+}else gLogoEl.appendChild(gWord());
+function gWord(){const s=document.createElement("span");s.className="g-word";s.textContent="Google Maps";return s;}
+const Box=L.Control.extend({onAdd:function(){return this.options.el;}});
+new Box({position:"bottomright",el:gCopyEl}).addTo(map);
+new Box({position:"bottomleft",el:gLogoEl}).addTo(map);
+L.DomEvent.disableClickPropagation(gCopyEl);
+L.control.scale({position:"bottomright",imperial:false}).addTo(map);
+const attrCtl=L.control.attribution({position:"bottomright"}).addTo(map);
+attrCtl.addAttribution("Solar sites: DeepSolar Nigeria pilot (REA)");
+
+// Esri has no z19 imagery outside central Abuja. With blankTile=false it returns 404 there, and we draw the best lower-zoom tile, enlarged.
+const ESRI="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/";
+const FallbackLayer=L.TileLayer.extend({
+  createTile:function(coords,done){
+    const box=document.createElement("div");box.style.overflow="hidden";
+    const sz=this.getTileSize();let d=0;
+    const img=document.createElement("img");img.alt="";img.setAttribute("role","presentation");
+    img.style.position="absolute";img.style.maxWidth="none";
+    const load=()=>{const z=coords.z-d,f=1<<d,x=coords.x>>d,y=coords.y>>d;
+      img.style.width=sz.x*f+"px";img.style.height=sz.y*f+"px";
+      img.style.left=-(coords.x-x*f)*sz.x+"px";img.style.top=-(coords.y-y*f)*sz.y+"px";
+      img.src=ESRI+z+"/"+y+"/"+x+"?blankTile=false";};
+    img.onload=()=>done(null,box);
+    img.onerror=()=>{if(++d<=5&&coords.z-d>=1)load();else done(null,box);};
+    box.appendChild(img);load();return box;
+  }
+});
+const esri=new FallbackLayer("",{maxZoom:MAX_ZOOM,maxNativeZoom:19,
+  attribution:'Imagery &copy; <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri</a>, Maxar, Earthstar Geographics, and the GIS User Community'});
+const street=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+  {maxZoom:MAX_ZOOM,maxNativeZoom:19,attribution:'Street map &copy; <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri</a>, HERE, Garmin, &copy; OpenStreetMap contributors'});
+const placeNames=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+  {maxZoom:MAX_ZOOM,maxNativeZoom:19,attribution:"Place names &copy; Esri"});
+
+// ---------------------------------------------------------------- Google satellite (Map Tiles API, 2D tiles)
+// The key comes from config.js (site owner, restricted key) or is pasted by the viewer (kept in localStorage).
+// Requests to Google send the full page address as referrer, so a key restricted to https://USER.github.io/REPO/* works.
+const GT="https://tile.googleapis.com", GREF="no-referrer-when-downgrade";
+const CFG_KEY=(typeof CFG.googleKey==="string"?CFG.googleKey:"").trim();
+const keyFromConfig=!!CFG_KEY;
+let gKey=CFG_KEY||store.get("dsn_gkey")||"";
+const gLayers={gsat:null,ghyb:null};
+let gNative=20;          // highest zoom Google serves here; updated from viewport info
+let gWarned=false;
+async function gSession(key,hyb){
+  const ck="dsn_gsess_"+(hyb?"h":"s");
+  let old=null;try{old=JSON.parse(store.get(ck)||"null");}catch(e){}
+  if(old&&old.key===key.slice(-6)&&old.exp>Date.now()/1000+3600)return old.session;
+  const body={mapType:"satellite",language:"en-GB",region:"NG"};if(hyb)body.layerTypes=["layerRoadmap"];
+  const r=await fetch(GT+"/v1/createSession?key="+encodeURIComponent(key),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body),referrerPolicy:GREF});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok||!j.session)throw new Error((j.error&&j.error.message)||("HTTP "+r.status));
+  store.set(ck,JSON.stringify({session:j.session,exp:+j.expiry||0,key:key.slice(-6)}));
+  return j.session;
+}
+function gTileLayer(session){
+  const l=L.tileLayer(GT+"/v1/2dtiles/{z}/{x}/{y}?session={gs}&key={gk}",
+    {gs:session,gk:encodeURIComponent(gKey),maxZoom:MAX_ZOOM,maxNativeZoom:gNative,referrerPolicy:GREF,attribution:""});
+  l.on("tileerror",()=>{if(!gWarned){gWarned=true;gStatus("Some Google tiles did not load. If this keeps happening, check the key's Map Tiles API and website settings.");}});
+  l._gsession=session;return l;
+}
+function gStatus(t){$("gStatus").textContent=t||"";}
+function gMsg(t){$("gMsg").textContent=t||"";}
+let gViewTimer=null,gViewSeq=0;
+async function gUpdateViewport(){
+  const l=activeBase&&activeBase._gsession?activeBase:null;if(!l)return;
+  const b=map.getBounds(),seq=++gViewSeq;
+  const url=GT+"/tile/v1/viewport?session="+encodeURIComponent(l._gsession)+"&key="+encodeURIComponent(gKey)+"&zoom="+Math.round(map.getZoom())+
+    "&north="+b.getNorth().toFixed(6)+"&south="+b.getSouth().toFixed(6)+"&east="+b.getEast().toFixed(6)+"&west="+b.getWest().toFixed(6);
+  try{
+    const r=await fetch(url,{referrerPolicy:GREF});if(!r.ok)throw new Error("HTTP "+r.status);
+    const j=await r.json();if(seq!==gViewSeq||activeBase!==l)return;
+    gCopyEl.textContent=j.copyright||"Google";
+    gCopyEl.title=gCopyEl.textContent;
+    const nz=nativeFromRects(j.maxZoomRects,b);
+    if(nz&&nz!==gNative){gNative=nz;for(const k in gLayers){const g=gLayers[k];if(g){g.options.maxNativeZoom=nz;if(map.hasLayer(g))g.redraw();}}}
+  }catch(e){if(seq===gViewSeq&&!gCopyEl.textContent)gCopyEl.textContent="Imagery: Google";}
+}
+// Highest zoom that Google has for the whole view: sample a 5x5 grid; for each point take the best rectangle covering it; keep the lowest.
+function nativeFromRects(rects,b){
+  if(!Array.isArray(rects)||!rects.length)return 0;
+  let low=99;
+  for(let a=0;a<5;a++)for(let c=0;c<5;c++){
+    const la=b.getSouth()+(b.getNorth()-b.getSouth())*(a+.5)/5, lo=b.getWest()+(b.getEast()-b.getWest())*(c+.5)/5;
+    let best=0;for(const r of rects){if(la<=r.north&&la>=r.south&&lo<=r.east&&lo>=r.west)best=Math.max(best,+r.maxZoom||0);}
+    if(best)low=Math.min(low,best);
+  }
+  return low===99?0:Math.max(15,Math.min(MAX_ZOOM,low));
+}
+async function gEnable(key){
+  gKey=key;gStatus("Connecting to Google…");
+  try{
+    const [s1,s2]=await Promise.all([gSession(key,false),gSession(key,true)]);
+    gLayers.gsat=gTileLayer(s1);gLayers.ghyb=gTileLayer(s2);gStatus("");
+    return true;
+  }catch(e){gLayers.gsat=gLayers.ghyb=null;gStatus("");return e.message||"unknown error";}
+}
+const baseMap={esri:esri,street:street};
+let activeBase=null,activeKey="";
+function setBase(k,byUser){
+  if((k==="gsat"||k==="ghyb")&&!gLayers[k]){$("gBox").style.display="";gMsg("Paste a Google API key above to use Google imagery.");return;}
+  const l=gLayers[k]||baseMap[k];if(!l)return;
+  if(activeBase&&activeBase!==l)map.removeLayer(activeBase);
+  if(!map.hasLayer(l))l.addTo(map);
+  l.bringToBack();activeBase=l;activeKey=k;if(byUser)store.set("dsn_base",k);
+  const isG=!!l._gsession;
+  gCopyEl.classList.toggle("hide",!isG);gLogoEl.classList.toggle("hide",!isG);
+  if(isG){if(map.hasLayer(placeNames))map.removeLayer(placeNames);gCopyEl.textContent="";gUpdateViewport();}
+  document.querySelectorAll("#baseSeg button").forEach(b=>b.classList.toggle("on",b.dataset.b===k));
+}
+map.on("moveend",()=>{clearTimeout(gViewTimer);gViewTimer=setTimeout(gUpdateViewport,300);});
+$("baseSeg").addEventListener("click",e=>{const b=e.target.closest("button");if(b)setBase(b.dataset.b,true);});
+$("gForm").addEventListener("submit",async e=>{e.preventDefault();const k=$("gKey").value.trim();if(!k)return;
+  $("gKey").value="";gMsg("Connecting to Google…");const ok=await gEnable(k);
+  if(ok===true){store.set("dsn_gkey",k);gMsg("");$("gBox").style.display="none";$("gForget").style.display="";setBase("gsat",true);}
+  else gMsg("Google said: "+ok);});
+$("gForget").addEventListener("click",()=>{["dsn_gkey","dsn_gsess_s","dsn_gsess_h"].forEach(store.del);
+  gKey="";gLayers.gsat=gLayers.ghyb=null;if(activeKey==="gsat"||activeKey==="ghyb")setBase("esri",false);
+  $("gBox").style.display="";$("gForget").style.display="none";gMsg("Key removed from this browser.");});
+async function startBase(){
+  const pref=store.get("dsn_base");
+  if(!gKey){$("gBox").style.display="";setBase(baseMap[pref]?pref:"esri",false);return;}
+  const ok=await gEnable(gKey);
+  if(ok===true){
+    if(!keyFromConfig)$("gForget").style.display="";
+    setBase(pref&&(gLayers[pref]||baseMap[pref])?pref:"gsat",false);
+  }else{
+    setBase("esri",false);$("gBox").style.display="";
+    gMsg(keyFromConfig?"The site's Google key did not work ("+ok+"). Showing Esri imagery. You can paste your own key.":"Google said: "+ok);
+  }
+}
+
+// ---------------------------------------------------------------- panes
+const pane=(n,z,ev)=>{map.createPane(n);map.getPane(n).style.zIndex=z;if(!ev)map.getPane(n).style.pointerEvents="none";};
+pane("choro",350);pane("cov",360);pane("bnd",370);pane("tiles20",390);pane("outl",420);pane("sites",450,true);pane("labels",460);
+const siteRenderer=L.canvas({pane:"sites",padding:0.3,tolerance:4});
+const tileRenderer=L.canvas({pane:"tiles20",padding:0.3});
+const outlRenderer=L.canvas({pane:"outl",padding:0.3});
+
+const bndLayer=L.layerGroup([
+  L.geoJSON(D.lga,{pane:"bnd",interactive:false,style:{color:"#ffffff",weight:1.2,opacity:.75,fill:false,dashArray:"4 4"}}),
+  L.geoJSON(D.bnd,{pane:"bnd",interactive:false,style:{color:"#ffd84d",weight:2.5,opacity:.95,fill:false}})
+]).addTo(map);
+const fctBounds=L.geoJSON(D.bnd).getBounds();
+
+// ---------------------------------------------------------------- markers: circle = rooftop, square = ground
+L.Canvas.include({_updateSquare:function(layer){
+  if(!this._drawing||layer._empty())return;
+  const p=layer._point,ctx=this._ctx,r=Math.max(Math.round(layer._radius),1);
+  ctx.beginPath();ctx.rect(p.x-r,p.y-r,2*r,2*r);this._fillStroke(ctx,layer);
+}});
+const SquareMarker=L.CircleMarker.extend({_updatePath:function(){this._renderer._updateSquare(this);}});
+
+const F={kind:"all",bands:new Set([0,1,2,3,4]),lga:-1};
+let filtered=[], selected=-1;
+function pass(i){
+  if(F.kind==="roof"&&S.kind[i]!==0)return false;
+  if(F.kind==="ground"&&S.kind[i]!==1)return false;
+  if(!F.bands.has(band[i]))return false;
+  if(F.lga>=0&&S.lga[i]!==F.lga)return false;
+  return true;
+}
+const radius=i=>Math.max(4,Math.min(20,3.5+1.25*Math.sqrt(mid[i])));
+let smallMarkers=false;
+const curRadius=i=>smallMarkers?(S.kind[i]?4:5):radius(i);
+const markers=new Array(NS);
+function makeMarker(i){
+  const o={renderer:siteRenderer,radius:radius(i),fillColor:kindCol(i),fillOpacity:.95,
+    color:S.kind[i]?"#111":"#fff",weight:S.kind[i]?2:1.4,opacity:1};
+  const m=S.kind[i]?new SquareMarker([S.lat[i],S.lon[i]],o):L.circleMarker([S.lat[i],S.lon[i]],o);
+  m.on("click",e=>{L.DomEvent.stopPropagation(e);selectSite(i,false);});
+  m.bindTooltip(()=>kwFmt(mid[i])+" kWp · "+(S.kind[i]?"ground":"rooftop"),{direction:"top",offset:[0,-6]});
+  return m;
+}
+for(let i=0;i<NS;i++)markers[i]=makeMarker(i);
+function updateMarkerSize(){
+  const s=map.getZoom()>=SMALL_MARKER_ZOOM;if(s===smallMarkers)return;smallMarkers=s;
+  for(let i=0;i<NS;i++)markers[i].setRadius(curRadius(i));
+}
+
+const sitesRoot=L.layerGroup().addTo(map);
+const pointLayer=L.layerGroup(), clusterLayer=L.layerGroup(), tileSqLayer=L.layerGroup(), selLayer=L.layerGroup().addTo(map);
+sitesRoot.addLayer(clusterLayer);
+
+function rebuildPoints(){pointLayer.clearLayers();for(const i of filtered)pointLayer.addLayer(markers[i]);}
+function rebuildClusters(){
+  clusterLayer.clearLayers();
+  const z=map.getZoom(); if(z>=POINT_ZOOM)return;
+  const cell=84, bins=new Map();
+  for(const i of filtered){
+    const p=map.project([S.lat[i],S.lon[i]],z);
+    const k=Math.floor(p.x/cell)+":"+Math.floor(p.y/cell);
+    let b=bins.get(k); if(!b){b={n:0,kw:0,la:0,lo:0,ids:[]};bins.set(k,b);}
+    b.n++;b.kw+=mid[i];b.la+=S.lat[i];b.lo+=S.lon[i];b.ids.push(i);
+  }
+  for(const b of bins.values()){
+    if(b.n===1){clusterLayer.addLayer(markers[b.ids[0]]);continue;}
+    const sz=Math.round(Math.min(50,22+Math.sqrt(b.n)*1.9));
+    const ic=L.divIcon({className:"",html:'<div class="cl" style="width:'+sz+'px;height:'+sz+'px">'+fmt(b.n)+'</div>',iconSize:[sz,sz]});
+    const m=L.marker([b.la/b.n,b.lo/b.n],{icon:ic,pane:"markerPane",keyboard:false,title:""});
+    m.bindTooltip(fmt(b.n)+" sites · "+(b.kw>=1000?fmt(b.kw/1000,2)+" MWp":fmt(b.kw,0)+" kWp")+" (middle)<br><span style='opacity:.7'>Click to zoom in</span>",{direction:"top",offset:[0,-sz/2]});
+    m.on("click",()=>{
+      const bb=L.latLngBounds(b.ids.map(i=>[S.lat[i],S.lon[i]]));
+      const tz=Math.min(map.getBoundsZoom(bb.pad(0.15)),POINT_ZOOM+1);
+      map.flyTo(bb.getCenter(),Math.max(tz,map.getZoom()+2),{duration:.6});
+    });
+    clusterLayer.addLayer(m);
+  }
+}
+function rebuildTileSquares(){
+  tileSqLayer.clearLayers();
+  if(!map.hasLayer(tileSqLayer)||map.getZoom()<TILESQ_ZOOM)return;
+  const vb=map.getBounds().pad(0.3);let n=0;
+  for(const i of filtered){
+    if(!vb.contains([S.lat[i],S.lon[i]]))continue;
+    tileSqLayer.addLayer(L.rectangle(tileBounds(S.x[i],S.y[i]),{renderer:tileRenderer,interactive:false,color:"#ffffff",weight:1.2,dashArray:"5 4",fill:false,opacity:.85}));
+    if(++n>1500)break;
+  }
+}
+
+// ---------------------------------------------------------------- panel outlines (separate file, loaded when first needed)
+const outlineLayer=L.layerGroup();
+let OUTL=null, outState=D.outlines?"idle":"absent", outPromise=null;
+const outPolys=new Map();
+function loadOutlines(){
+  if(!D.outlines)return null;
+  if(outPromise)return outPromise;
+  outState="loading";updateOutNote();
+  outPromise=fetch(D.outlines.file).then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.json();})
+    .then(j=>{OUTL=j;outState="ready";updateOutNote();rebuildOutlines();if(selected>=0)refreshSiteOutlineLine();})
+    .catch(e=>{outState="error";outPromise=null;updateOutNote(e.message);});
+  return outPromise;
+}
+function outlinePoly(i){
+  const key=S.x[i]+"_"+S.y[i];
+  if(outPolys.has(key))return outPolys.get(key);
+  const polys=OUTL&&OUTL.sites[key];let p=null;
+  if(polys){
+    const u=OUTL.units||1000,x=S.x[i],y=S.y[i];
+    const ll=polys.map(rings=>rings.map(f=>{const a=[];for(let k=0;k<f.length;k+=2)a.push([tileLat(y+f[k+1]/u),tileLon(x+f[k]/u)]);return a;}));
+    p=L.polygon(ll,{renderer:outlRenderer,interactive:false,color:"#ffd400",weight:2,opacity:1,fillColor:"#ffb000",fillOpacity:.22,lineJoin:"miter"});
+  }
+  outPolys.set(key,p);return p;
+}
+function rebuildOutlines(){
+  outlineLayer.clearLayers();
+  if(!map.hasLayer(outlineLayer)||map.getZoom()<OUTLINE_ZOOM||!D.outlines)return;
+  if(!OUTL){loadOutlines();return;}
+  const vb=map.getBounds().pad(0.4);let n=0;
+  for(const i of filtered){
+    if(!vb.contains([S.lat[i],S.lon[i]]))continue;
+    const p=outlinePoly(i);if(p){outlineLayer.addLayer(p);if(++n>3000)break;}
+  }
+}
+function updateOutNote(err){
+  const el=$("outNote");
+  if(!D.outlines){el.textContent="Not loaded yet: the outline file has not been added to this site. Capacity figures are still shown.";return;}
+  const t=D.outlines.test?" TEST DATA, not real outlines.":"";
+  if(outState==="loading")el.textContent="Loading outlines…";
+  else if(outState==="ready")el.textContent="Loaded for "+fmt(Object.keys(OUTL.sites).length)+" sites. Zoom in to see the traced panels."+t;
+  else if(outState==="error")el.textContent="Could not load the outline file ("+(err||"error")+"). Try again by zooming.";
+  else el.textContent="Outlines for "+fmt(D.outlines.sites)+" sites. They load when you zoom in."+t;
+}
+if(!D.outlines){$("tOut").checked=false;$("tOut").disabled=true;$("tOutLab").classList.add("dis");}
+else outlineLayer.addTo(map);
+updateOutNote();
+
+// ---------------------------------------------------------------- capacity labels (canvas, with simple decluttering)
+const LabelLayer=L.Layer.extend({
+  onAdd:function(map){
+    this._c=L.DomUtil.create("canvas","cap-labels");this.getPane().appendChild(this._c);
+    map.on("moveend zoomend resize viewreset",this.redraw,this);map.on("zoomstart",this._hide,this);this.redraw();
+  },
+  onRemove:function(map){map.off("moveend zoomend resize viewreset",this.redraw,this);map.off("zoomstart",this._hide,this);L.DomUtil.remove(this._c);this.count=0;},
+  _hide:function(){if(this._c)this._c.style.display="none";},
+  redraw:function(){
+    const c=this._c;if(!c||!this._map||!this._map._loaded)return;const m=this._map;this.count=0;
+    if(m.getZoom()<LABEL_ZOOM||!map.hasLayer(sitesRoot)){c.style.display="none";return;}
+    const sz=m.getSize(),pad=0.25,W=Math.round(sz.x*(1+2*pad)),H=Math.round(sz.y*(1+2*pad)),dpr=window.devicePixelRatio||1;
+    const tl=m.containerPointToLayerPoint([-sz.x*pad,-sz.y*pad]).round();
+    L.DomUtil.setPosition(c,tl);c.width=W*dpr;c.height=H*dpr;c.style.width=W+"px";c.style.height=H+"px";c.style.display="";
+    const ctx=c.getContext("2d");ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,W,H);
+    const vb=L.latLngBounds(m.layerPointToLatLng(tl),m.layerPointToLatLng(tl.add([W,H])));
+    const cand=[];for(const i of filtered){if(vb.contains([S.lat[i],S.lon[i]]))cand.push(i);}
+    if(cand.length>6000)return;
+    // spatial hash of occupied boxes
+    const CELL=64,grid=new Map(),boxes=[];
+    const add=(b)=>{const id=boxes.length;boxes.push(b);for(let gx=Math.floor(b[0]/CELL);gx<=Math.floor(b[2]/CELL);gx++)for(let gy=Math.floor(b[1]/CELL);gy<=Math.floor(b[3]/CELL);gy++){const k=gx+":"+gy;let a=grid.get(k);if(!a){a=[];grid.set(k,a);}a.push(id);}};
+    const hit=(b,skip)=>{for(let gx=Math.floor(b[0]/CELL);gx<=Math.floor(b[2]/CELL);gx++)for(let gy=Math.floor(b[1]/CELL);gy<=Math.floor(b[3]/CELL);gy++){const a=grid.get(gx+":"+gy);if(!a)continue;for(const id of a){if(id===skip)continue;const o=boxes[id];if(b[0]<o[2]&&b[2]>o[0]&&b[1]<o[3]&&b[3]>o[1])return true;}}return false;};
+    const pts=new Map(),own=new Map();
+    for(const i of cand){const p=m.latLngToLayerPoint([S.lat[i],S.lon[i]]).subtract(tl),r=curRadius(i)+(i===selected?7:1);pts.set(i,p);own.set(i,boxes.length);add([p.x-r,p.y-r,p.x+r,p.y+r]);}
+    cand.sort((a,b)=>mid[b]-mid[a]);
+    ctx.font="600 12px system-ui,-apple-system,'Segoe UI',Roboto,Arial,sans-serif";ctx.textBaseline="middle";
+    const H0=18,GAP=3;
+    for(const i of cand){
+      const p=pts.get(i),r=curRadius(i)+(i===selected?6:0),txt=S.m2[i]>0?labFmt(mid[i]):"0 kWp";
+      const w=Math.ceil(ctx.measureText(txt).width)+10;
+      const opts=[[p.x+r+GAP,p.y-H0/2],[p.x-r-GAP-w,p.y-H0/2],[p.x-w/2,p.y-r-GAP-H0],[p.x-w/2,p.y+r+GAP]];
+      for(const o of opts){
+        const b=[o[0],o[1],o[0]+w,o[1]+H0];
+        if(hit(b,own.get(i)))continue;
+        add(b);this.count++;
+        ctx.fillStyle="rgba(17,20,18,.82)";ctx.beginPath();
+        if(ctx.roundRect)ctx.roundRect(b[0],b[1],w,H0,4);else ctx.rect(b[0],b[1],w,H0);ctx.fill();
+        ctx.fillStyle=S.m2[i]>0?"#ffffff":"#c9c9c9";ctx.fillText(txt,b[0]+5,b[1]+H0/2+.5);
+        break;
+      }
+    }
+  }
+});
+const labelLayer=new LabelLayer({pane:"labels"});
+labelLayer.addTo(map);
+
+function updateMode(){
+  const z=map.getZoom();
+  if(z>=POINT_ZOOM){ if(!sitesRoot.hasLayer(pointLayer))sitesRoot.addLayer(pointLayer); }
+  else if(sitesRoot.hasLayer(pointLayer)) sitesRoot.removeLayer(pointLayer);
+  updateMarkerSize();rebuildClusters();rebuildTileSquares();rebuildOutlines();
+  if(selected>=0)drawSelection(selected);
+}
+map.on("zoomend",updateMode);
+map.on("moveend",()=>{rebuildTileSquares();rebuildOutlines();});
+
+// ---------------------------------------------------------------- coverage grid (z16 cells)
+const COVC=["#c7f0ff","#7fd3f5","#38a9e0","#1f6fc4","#163f9a"];
+const COVB=[0.02,0.06,0.2,0.4,2];
+const covColor=sh=>{let k=0;while(sh>COVB[k])k++;return COVC[k];};
+const cells14=(()=>{const m=new Map();for(const c of D.cells){const k=(c[0]>>2)+"/"+(c[1]>>2);let a=m.get(k);if(!a){a=[c[0]>>2,c[1]>>2,0];m.set(k,a);}a[2]+=c[2]+c[3]+c[4]+c[5];}return [...m.values()];})();
+const cells16=D.cells.map(c=>[c[0],c[1],c[2]+c[3]+c[4]+c[5]]);
+const covLevel=z=>z<=12?14:16;
+const CovLayer=L.GridLayer.extend({
+  createTile:function(coords){
+    const t=L.DomUtil.create("canvas"),sz=this.getTileSize();t.width=sz.x;t.height=sz.y;
+    const z=coords.z,lv=covLevel(z),ctx=t.getContext("2d"),sc=256*Math.pow(2,z-lv),ox=coords.x*256,oy=coords.y*256;
+    const arr=lv===14?cells14:cells16,cap=Math.pow(4,20-lv);
+    for(const c of arr){
+      const px=c[0]*sc-ox,py=c[1]*sc-oy;
+      if(px+sc<0||py+sc<0||px>256||py>256)continue;
+      ctx.fillStyle=covColor(c[2]/cap);ctx.globalAlpha=.62;ctx.fillRect(px,py,sc,sc);
+      if(sc>=14){ctx.globalAlpha=.55;ctx.strokeStyle="#0b2a55";ctx.lineWidth=1;ctx.strokeRect(px+.5,py+.5,sc-1,sc-1);}
+    }
+    return t;
+  }
+});
+const covLayer=new CovLayer({pane:"cov",maxZoom:MAX_ZOOM,opacity:1});
+
+// ---------------------------------------------------------------- council shading
+const CHC=["#fff3c4","#ffd166","#f8961e","#e3530f","#a4161a"];
+const choroGeo=L.geoJSON(D.lga,{pane:"choro",interactive:false,style:{weight:1,color:"#fff",fillOpacity:.55}});
+const choroLabels=L.layerGroup();
+const choroLayer=L.layerGroup([choroGeo,choroLabels]);
+let lgaTot=[];
+function updateChoro(){
+  const maxv=Math.max(...lgaTot.map(t=>t.mid),1e-9);
+  choroGeo.eachLayer(l=>{
+    const i=l.feature.properties.i,v=lgaTot[i].mid/maxv;
+    const k=v<=0?-1:Math.min(4,Math.floor(Math.sqrt(v)*5-1e-9));
+    l.setStyle({fillColor:k<0?"#888":CHC[k],fillOpacity:k<0?.25:.6,weight:F.lga===i?3:1,color:F.lga===i?"#0b7a5a":"#fff"});
+  });
+  choroLabels.clearLayers();
+  D.lgaCentres.forEach((c,i)=>{
+    const t=lgaTot[i];
+    choroLabels.addLayer(L.tooltip({permanent:true,direction:"center",className:"lga-label",pane:"tooltipPane"})
+      .setLatLng(c).setContent("<b>"+esc(D.lgaNames[i])+"</b><br>"+fmt(t.n)+" sites · "+(t.mid>=1000?fmt(t.mid/1000,1)+" MWp":fmt(t.mid,0)+" kWp")));
+  });
+}
+
+// ---------------------------------------------------------------- dashboard
+const DOT=[8,10,12,14,16];
+function applyFilters(keepSel){
+  filtered=[];
+  let lo=0,hi=0,m2=0,roof=0,gr=0;
+  lgaTot=D.lgaNames.map(()=>({n:0,lo:0,hi:0,mid:0}));
+  const bandN=[0,0,0,0,0];
+  for(let i=0;i<NS;i++){
+    const okNoBand=(F.kind==="all"||(F.kind==="roof")===(S.kind[i]===0))&&(F.lga<0||S.lga[i]===F.lga);
+    if(okNoBand)bandN[band[i]]++;
+    if(!pass(i))continue;
+    filtered.push(i);lo+=S.lo[i];hi+=S.hi[i];m2+=S.m2[i];
+    S.kind[i]?gr++:roof++;
+  }
+  for(let i=0;i<NS;i++){
+    if(F.kind==="roof"&&S.kind[i]!==0)continue; if(F.kind==="ground"&&S.kind[i]!==1)continue;
+    if(!F.bands.has(band[i]))continue;
+    const t=lgaTot[S.lga[i]];t.n++;t.lo+=S.lo[i];t.hi+=S.hi[i];t.mid+=mid[i];
+  }
+  filtered.sort((a,b)=>mid[a]-mid[b]); // big ones drawn last (on top)
+  $("kSites").textContent=fmt(filtered.length);
+  $("kSplit").textContent=fmt(roof)+" rooftop · "+fmt(gr)+" ground";
+  $("kArea").textContent=fmt(m2);
+  $("kAreaS").textContent=filtered.length?("average "+fmt(m2/filtered.length,1)+" m² per site"):"";
+  $("kMw").textContent=lo>=1000||hi>=1000?(fmt(lo/1000,2)+"–"+fmt(hi/1000,2)+" MWp"):(fmt(lo,0)+"–"+fmt(hi,0)+" kWp");
+  const md=m2*KWP_MID;
+  $("kMid").textContent="middle "+(md>=1000?fmt(md/1000,2)+" MWp":fmt(md,0)+" kWp")+" at 0.185 kWp/m²";
+  $("bandChips").innerHTML=BANDS.map((b,k)=>'<button class="chip'+(F.bands.has(k)?"":" off")+'" data-b="'+k+'" aria-pressed="'+F.bands.has(k)+'"><span class="dot" style="width:'+DOT[k]+'px;height:'+DOT[k]+'px"></span>'+b.lab+' <span class="n">'+fmt(bandN[k])+'</span></button>').join("");
+  const totAll=lgaTot.reduce((a,t)=>a+t.mid,0)||1;
+  const order=lgaTot.map((t,i)=>i).sort((a,b)=>lgaTot[b].mid-lgaTot[a].mid);
+  $("lgaTable").tBodies[0].innerHTML=order.map(i=>{const t=lgaTot[i];
+    return '<tr data-l="'+i+'"'+(F.lga===i?' class="sel"':'')+'><td>'+esc(D.lgaNames[i])+'</td><td>'+fmt(t.n)+'</td><td title="'+fmt(t.lo/1000,2)+'–'+fmt(t.hi/1000,2)+' MWp">'+fmt(t.mid/1000,2)+'</td><td>'+fmt(100*t.mid/totAll,0)+'%</td></tr>';}).join("");
+  const tn=lgaTot.reduce((a,t)=>a+t.n,0);
+  $("lgaTable").tFoot.innerHTML='<tr><td>All councils</td><td>'+fmt(tn)+'</td><td>'+fmt(totAll/1000,2)+'</td><td></td></tr>';
+  const top=filtered.slice(-10).reverse();
+  $("topList").innerHTML=top.length?top.map((i,r)=>'<li data-i="'+i+'"><span class="rk">'+(r+1)+'</span><span class="sw'+(S.kind[i]?' sq':'')+'"></span><span><span>'+(S.kind[i]?"Ground":"Rooftop")+'</span><br><span class="meta">'+esc(D.lgaNames[S.lga[i]])+' · '+fmt(S.m2[i],0)+' m²</span></span><span class="kw">'+kwFmt(mid[i])+' kWp</span></li>').join(""):'<li>No sites match the filters.</li>';
+  rebuildPoints();updateMode();updateChoro();labelLayer.redraw();
+  if(!keepSel&&selected>=0&&!pass(selected))closeSite();
+}
+
+$("kindSeg").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;
+  F.kind=b.dataset.k;[...$("kindSeg").children].forEach(c=>c.classList.toggle("on",c===b));applyFilters();});
+$("bandChips").addEventListener("click",e=>{const b=e.target.closest(".chip");if(!b)return;const k=+b.dataset.b;
+  F.bands.has(k)?F.bands.delete(k):F.bands.add(k);applyFilters();});
+$("lgaSel").innerHTML='<option value="-1">All area councils</option>'+D.lgaNames.map((n,i)=>'<option value="'+i+'">'+esc(n)+'</option>').join("");
+function setLga(i,fly){F.lga=i;$("lgaSel").value=String(i);applyFilters();
+  if(fly){if(i<0)flyBoundsVisible(fctBounds);else choroGeo.eachLayer(l=>{if(l.feature.properties.i===i)flyBoundsVisible(l.getBounds());});}}
+$("lgaSel").addEventListener("change",e=>setLga(+e.target.value,true));
+$("lgaTable").addEventListener("click",e=>{const r=e.target.closest("tr[data-l]");if(!r)return;const i=+r.dataset.l;setLga(F.lga===i?-1:i,true);});
+$("reset").addEventListener("click",()=>{F.kind="all";F.bands=new Set([0,1,2,3,4]);F.lga=-1;$("lgaSel").value="-1";
+  [...$("kindSeg").children].forEach(c=>c.classList.toggle("on",c.dataset.k==="all"));applyFilters();});
+$("topList").addEventListener("click",e=>{const li=e.target.closest("li[data-i]");if(li)selectSite(+li.dataset.i,true);});
+
+// layer toggles, kept in sync with the Leaflet layer control
+const overlays={"Solar sites":sitesRoot,"Capacity labels (zoom 18+)":labelLayer};
+if(D.outlines)overlays["Panel outlines (zoom 18+)"]=outlineLayer;
+Object.assign(overlays,{"Site tile squares (zoom 17+)":tileSqLayer,"Scanned tiles (coverage)":covLayer,"Area council totals (shaded)":choroLayer,"FCT and council borders":bndLayer,"Place names (Esri)":placeNames});
+L.control.layers(null,overlays,{position:"topright",collapsed:true}).addTo(map);
+const togs={tSites:sitesRoot,tLabels:labelLayer,tTiles:tileSqLayer,tCov:covLayer,tChoro:choroLayer,tBnd:bndLayer};
+if(D.outlines)togs.tOut=outlineLayer;
+for(const id in togs){$(id).addEventListener("change",e=>{e.target.checked?map.addLayer(togs[id]):map.removeLayer(togs[id]);});}
+map.on("layeradd layerremove",e=>{
+  const l=e.layer;
+  if(l===sitesRoot)labelLayer.redraw();
+  if(l===tileSqLayer)rebuildTileSquares();
+  if(l===outlineLayer)rebuildOutlines();
+  for(const id in togs)if(togs[id]===l)$(id).checked=map.hasLayer(l);
+});
+
+// legend
+$("legend").innerHTML=
+ '<div class="it"><span class="sw"></span>Rooftop solar (circle) · <span class="sw sq"></span>Ground-mounted (square)</div>'+
+ '<div class="it"><span class="sw" style="width:8px;height:8px"></span><span class="sw" style="width:13px;height:13px"></span><span class="sw" style="width:20px;height:20px"></span>Bigger marker = more capacity</div>'+
+ '<div class="it"><span class="cl" style="width:22px;height:22px;font-size:10px">12</span>Group of nearby sites (below zoom 16); click to zoom in</div>'+
+ '<div class="it"><span class="lab">6.4 kWp</span>Capacity, middle estimate (from zoom 18)</div>'+
+ '<div class="it"><span class="sw outl"></span>Panel outline traced by the model (from zoom 18)</div>'+
+ '<div class="it"><span class="sw tile"></span>Zoom-20 tile of the selected site (about 38 × 38 m)</div>'+
+ '<div><div class="it">Share of tiles scanned per cell (~2.4 km cells when zoomed out, ~600 m from zoom 13)</div><div class="ramp">'+COVC.map(c=>'<span style="background:'+c+'"></span>').join("")+'</div>'+
+ '<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--ink3)"><span>&lt;2%</span><span>2–6%</span><span>6–20%</span><span>20–40%</span><span>&gt;40%</span></div></div>';
+
+// context line and about note (numbers from the data)
+const pctScanned=Math.round(100*T.tilesScanned/T.tilesSettled);
+$("ctx").textContent=fmt(T.lo,2)+"–"+fmt(T.hi,2)+" MWp measured in "+fmt(T.tilesScanned)+" scanned tiles, about "+pctScanned+"% of the FCT's "+fmt(T.tilesSettled)+
+  " settled tiles. Estimate for all settled tiles: about 175 MWp (likely 120–190 MWp), scaled up from this sample.";
+$("about").innerHTML=[
+  "All figures are measured from satellite imagery (Google zoom-20 tiles, about 15 cm per pixel). A person confirmed the solar at every site.",
+  "Capacity is an estimate from panel area: 0.17–0.20 kWp per m² (low–high). Single figures, such as the labels on the map, use the middle value, 0.185 kWp per m².",
+  "Only "+pctScanned+"% of settled tiles were scanned ("+fmt(T.tilesScanned)+" of "+fmt(T.tilesSettled)+"). Places with no sites may not have been scanned. Turn on “Scanned tiles” to see where we looked.",
+  fmt(T.noOutline)+" confirmed sites have no outline: the model did not trace their panels, so they count as 0 kWp. The measured total is a little low because of this.",
+  "Panel outlines, where shown, are the model’s own traces. The background imagery may be newer or older than the imagery the model used, so panels can look shifted or different.",
+  "Sites include solar on private homes. This page is for internal use and is not listed in search engines."
+].map(t=>"<li>"+esc(t)+"</li>").join("");
+
+// ---------------------------------------------------------------- site view
+const panel=$("panel");
+const isPhone=()=>window.matchMedia("(max-width: 760px)").matches;
+function sheetPx(){if(!isPhone())return 0;return panel.classList.contains("full")?0.86*innerHeight:panel.classList.contains("min")?118:0.42*innerHeight;}
+function flyVisible(ll,z){const h=sheetPx();if(!h){map.flyTo(ll,z,{duration:.8});return;}
+  const p=map.project(ll,z).add([0,h/2]);map.flyTo(map.unproject(p,z),z,{duration:.8});}
+function viewVisible(ll,z){const h=sheetPx();const p=map.project(ll,z).add([0,h/2]);map.setView(map.unproject(p,z),z,{animate:false});}
+function fitVisible(b,opt){map.fitBounds(b,Object.assign({paddingTopLeft:[10,10],paddingBottomRight:[10,10+sheetPx()]},opt||{}));}
+function flyBoundsVisible(b){map.flyToBounds(b,{duration:.7,paddingTopLeft:[10,10],paddingBottomRight:[10,10+sheetPx()]});}
+function drawSelection(i){
+  selLayer.clearLayers();
+  selLayer.addLayer(L.rectangle(tileBounds(S.x[i],S.y[i]),{renderer:tileRenderer,interactive:false,color:"#00e5ff",weight:1.5,opacity:1,fill:false}));
+  const r=curRadius(i)+5;
+  selLayer.addLayer(L.circleMarker([S.lat[i],S.lon[i]],{renderer:siteRenderer,interactive:false,radius:r,color:"#000",weight:5,opacity:.55,fill:false}));
+  selLayer.addLayer(L.circleMarker([S.lat[i],S.lon[i]],{renderer:siteRenderer,interactive:false,radius:r,color:"#ffffff",weight:2.5,fill:false}));
+}
+function outlineLine(i){
+  if(S.m2[i]===0)return "None: the model did not trace panels here";
+  if(!D.outlines)return "Not loaded yet (outline file not added to this site)";
+  if(outState!=="ready")return "Shown on the map from zoom 18";
+  return OUTL.sites[S.x[i]+"_"+S.y[i]]?"Shown on the map from zoom 18"+(D.outlines.test?" (TEST DATA)":""):"Not in the outline file";
+}
+function refreshSiteOutlineLine(){const e=$("outlineV");if(e&&selected>=0)e.textContent=outlineLine(selected);}
+function selectSite(i,fly){
+  selected=i;drawSelection(i);labelLayer.redraw();
+  const c=cellMap.get((S.x[i]>>4)+"/"+(S.y[i]>>4));
+  const cellN=c?c[2]+c[3]+c[4]+c[5]:0, cellSolar=c?c[6]:0;
+  const lat=S.lat[i],lon=S.lon[i];
+  let h='<button class="back" id="back">← Back to dashboard</button>'+
+    '<div class="sh"><span class="sw'+(S.kind[i]?' sq':'')+'" style="width:16px;height:16px"></span><b style="font-size:16px">'+(S.kind[i]?"Ground-mounted solar":"Rooftop solar")+'</b><span class="badge">'+esc(D.lgaNames[S.lga[i]])+'</span></div>'+
+    '<div class="big">'+kwFmt(mid[i])+' <small>kWp (middle estimate)</small></div>'+
+    '<div style="color:var(--ink2);font-variant-numeric:tabular-nums">Range '+kwFmt(S.lo[i])+'–'+kwFmt(S.hi[i])+' kWp (0.17–0.20 kWp per m²)</div>';
+  if(S.m2[i]===0)h+='<div class="warn">A person confirmed solar here, but the model did not outline the panels, so this site counts as 0 kWp. '+fmt(T.noOutline)+' sites are like this.</div>';
+  h+='<div class="kv">'+
+    '<div class="k">Panel area</div><div class="v">'+fmt(S.m2[i],1)+' m²</div>'+
+    '<div class="k">Type</div><div class="v">'+(S.kind[i]?"Ground-mounted":"Rooftop")+'</div>'+
+    '<div class="k">Area council</div><div class="v">'+esc(D.lgaNames[S.lga[i]])+'</div>'+
+    '<div class="k">Tile ID (z20)</div><div class="v">'+S.x[i]+' / '+S.y[i]+'</div>'+
+    '<div class="k">Sample group</div><div class="v">'+esc(D.groups[S.grp[i]])+'</div>'+
+    '<div class="k">Panel outline</div><div class="v" id="outlineV">'+esc(outlineLine(i))+'</div>'+
+    '<div class="k">Coordinates</div><div class="v">'+lat.toFixed(6)+', '+lon.toFixed(6)+'</div>'+
+    '<div class="k">Checked by</div><div class="v">'+esc(D.sources[S.src[i]])+'</div>'+
+    '<div class="k">Settlement type</div><div class="v">'+esc(D.strata[S.str[i]].split(" · ")[0])+'</div>'+
+    '<div class="k">Used for</div><div class="v">'+(S.test[i]?"Held-out test set (never used in training)":"Training and labelling")+'</div>'+
+    '<div class="k">Labelling batch</div><div class="v">'+esc(D.batches[S.bat[i]])+'</div>'+
+    '<div class="k">Around this tile</div><div class="v">'+fmt(cellN)+' of 256 tiles scanned in this ~600 m cell; '+fmt(cellSolar)+' with solar</div>'+
+    '</div><div class="btns"><button class="btn pri" id="zoomTo">Zoom to panels</button>'+
+    '<a class="btn" href="'+gmaps(lat,lon)+'" target="_blank" rel="noopener">Open in Google Maps ↗</a></div>';
+  $("siteView").innerHTML=h;$("dash").style.display="none";$("siteView").style.display="block";$("scroll").scrollTop=0;
+  $("back").onclick=closeSite;
+  $("zoomTo").onclick=()=>zoomToPanels(i);
+  if(isPhone())panel.classList.remove("full","min");
+  if(fly)flyVisible([lat,lon],Math.max(map.getZoom(),18));
+}
+function zoomToPanels(i){
+  if(isPhone()){panel.classList.remove("full");panel.classList.add("min");}
+  drawSelection(i);
+  if(D.outlines&&map.hasLayer(outlineLayer))loadOutlines();
+  flyVisible([S.lat[i],S.lon[i]],PANELS_ZOOM);
+}
+function closeSite(){selected=-1;selLayer.clearLayers();labelLayer.redraw();$("siteView").style.display="none";$("dash").style.display="block";}
+
+// ---------------------------------------------------------------- search
+function msg(t){$("msg").textContent=t;}
+const searchPin=L.layerGroup().addTo(map);
+$("searchForm").addEventListener("submit",e=>{
+  e.preventDefault();const q=$("q").value.trim();searchPin.clearLayers();if(!q){msg("");return;}
+  const nums=(q.match(/-?\d+(?:\.\d+)?/g)||[]).map(Number);
+  let tx=null,ty=null;
+  const ints=nums.filter(n=>Number.isInteger(n)&&n>100000&&n<Z20);
+  if(ints.length>=2&&!/\./.test(q)){tx=ints[0];ty=ints[1];}
+  if(tx!==null){
+    const k=tx+"/"+ty,b=tileBounds(tx,ty);
+    if(byTile.has(k)){selectSite(byTile.get(k),true);msg("Tile "+tx+"/"+ty+": solar site found.");}
+    else{
+      searchPin.addLayer(L.rectangle(b,{renderer:tileRenderer,interactive:false,color:"#00e5ff",weight:2,fill:false}));
+      flyVisible(b.getCenter(),19);
+      const c=cellMap.get((tx>>4)+"/"+(ty>>4));
+      msg("Tile "+tx+"/"+ty+": no confirmed solar. "+(c?"Its area was partly scanned.":"Its area was not scanned."));
+    }
+    return;
+  }
+  if(nums.length>=2&&Math.abs(nums[0])<=90&&Math.abs(nums[1])<=180){
+    const ll=L.latLng(nums[0],nums[1]);
+    searchPin.addLayer(L.circleMarker(ll,{renderer:tileRenderer,radius:9,color:"#00e5ff",weight:3,fill:false,interactive:false}));
+    flyVisible(ll,18);
+    let best=-1,bd=1e18;for(let i=0;i<NS;i++){const d=ll.distanceTo([S.lat[i],S.lon[i]]);if(d<bd){bd=d;best=i;}}
+    const x=Math.floor((nums[1]+180)/360*Z20), y=Math.floor((1-Math.log(Math.tan(nums[0]*Math.PI/180)+1/Math.cos(nums[0]*Math.PI/180))/Math.PI)/2*Z20);
+    msg("Tile "+x+"/"+y+". Nearest solar site "+(bd<1000?fmt(bd,0)+" m":fmt(bd/1000,1)+" km")+" away.");
+    if(bd<30)selectSite(best,false);
+    return;
+  }
+  const li=D.lgaNames.findIndex(n=>n.toLowerCase().includes(q.toLowerCase()));
+  if(li>=0){setLga(li,true);msg("Filtered to "+D.lgaNames[li]+".");return;}
+  msg("Type coordinates (e.g. 9.0579, 7.4951), a tile ID (e.g. 545921/497819) or an area council.");
+});
+
+// map click: coverage info
+map.on("click",e=>{
+  if(!map.hasLayer(covLayer))return;
+  if(map.getZoom()<=12){const p=map.project(e.latlng,14),cx=Math.floor(p.x/256),cy=Math.floor(p.y/256);const a=cells14.find(c=>c[0]===cx&&c[1]===cy);
+    L.popup({maxWidth:260}).setLatLng(e.latlng).setContent(a?('<b>~2.4 km cell</b><br>'+fmt(a[2])+' of 4,096 tiles scanned ('+fmt(100*a[2]/4096,1)+'%)<br><span style="opacity:.7">Zoom in for ~600 m cells</span>'):'<b>Not scanned</b><br>No tiles downloaded in this ~2.4 km cell.').openOn(map);return;}
+  const p=map.project(e.latlng,16),cx=Math.floor(p.x/256),cy=Math.floor(p.y/256),c=cellMap.get(cx+"/"+cy);
+  const html=c?('<b>~600 m cell '+cx+'/'+cy+' (z16)</b><br>'+fmt(c[2]+c[3]+c[4]+c[5])+' of 256 tiles scanned<br>Pool '+c[2]+' · FCT random '+c[3]+' · settled random '+c[4]+' · known solar '+c[5]+'<br>'+c[6]+' with confirmed solar'):'<b>Not scanned</b><br>No tiles downloaded in this ~600 m cell.';
+  L.popup({maxWidth:260}).setLatLng(e.latlng).setContent(html).openOn(map);
+});
+
+// ---------------------------------------------------------------- phone bottom sheet
+function setSheet(s){panel.classList.remove("full","min");if(s)panel.classList.add(s);setTimeout(()=>map.invalidateSize(),280);}
+$("handle").addEventListener("click",()=>{
+  if(panel.classList.contains("full"))setSheet("min");else if(panel.classList.contains("min"))setSheet("");else setSheet("full");
+});
+$("scroll").addEventListener("scroll",()=>{if(isPhone()&&!panel.classList.contains("full")&&$("scroll").scrollTop>40)setSheet("full");});
+
+// ---------------------------------------------------------------- start
+const allBounds=L.latLngBounds(S.lat.map((la,i)=>[la,S.lon[i]])).pad(0.05);
+fitVisible(allBounds);
+const Home=L.Control.extend({options:{position:"topright"},onAdd:function(){const b=L.DomUtil.create("button","mapbtn");b.type="button";b.textContent="Whole FCT";b.title="Zoom out to the whole FCT";
+  L.DomEvent.disableClickPropagation(b);b.onclick=()=>flyBoundsVisible(fctBounds);return b;}});
+new Home().addTo(map);
+applyFilters();
+const ready=startBase();
+window.__dsn={map,F,D,viewVisible,setSheet,filtered:()=>filtered,applyFilters,selectSite,zoomToPanels,setLga,markers,labelLayer,outlineLayer,
+  outState:()=>outState,gNative:()=>gNative,activeBase:()=>activeKey,ready};
+}
+})();
+</script>
+</body>
+</html>
