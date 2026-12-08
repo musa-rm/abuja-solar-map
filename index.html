@@ -91,6 +91,13 @@ tfoot td{font-weight:650;border-bottom:0}
 .sw.tile{border-radius:0;background:transparent;border:1.5px solid #00e5ff;box-shadow:0 0 0 1px rgba(0,0,0,.4)}
 .sw.tiled{border-radius:0;background:transparent;border:1.5px dashed #ffffff;box-shadow:0 0 0 1px rgba(0,0,0,.4)}
 .sw.outl{border-radius:2px;border:2px solid #ffd400;background:rgba(255,176,0,.3);box-shadow:none}
+.sw.gap{border-radius:0;background:rgba(255,92,56,.28);border:1.5px dashed #ff5c38;box-shadow:0 0 0 1px rgba(0,0,0,.35)}
+.sw.seen{border-radius:0;background:transparent;border:1px solid rgba(255,255,255,.9);box-shadow:0 0 0 1px rgba(0,0,0,.35)}
+.info{font-size:12.5px;background:#e3f1ec;color:#0f4d3a;border-radius:9px;padding:8px 10px;margin-top:12px}
+.info b{font-variant-numeric:tabular-nums}
+@media (prefers-color-scheme: dark){.info{background:#163a2f;color:#bfe8d8}}
+.gapwarn{font-size:12.5px;background:#ffe6df;color:#7a2a12;border-radius:9px;padding:8px 10px;margin-top:8px}
+@media (prefers-color-scheme: dark){.gapwarn{background:#43201a;color:#ffc6b5}}
 .lab{display:inline-block;background:rgba(17,20,18,.82);color:#fff;font-size:11px;font-weight:600;border-radius:4px;padding:1px 5px;flex:0 0 auto}
 .ramp{display:flex;height:10px;border-radius:3px;overflow:hidden;margin-top:3px}
 .ramp span{flex:1}
@@ -165,7 +172,7 @@ canvas.cap-labels{position:absolute;left:0;top:0;pointer-events:none}
     <div class="scroll" id="scroll">
       <div id="dash">
         <div class="kpis">
-          <div class="kpi"><div class="v" id="kSites">–</div><div class="l">solar sites</div><div class="s" id="kSplit"></div></div>
+          <div class="kpi"><div class="v" id="kSites">–</div><div class="l">tiles with solar (38 m squares)</div><div class="s" id="kSplit"></div></div>
           <div class="kpi"><div class="v" id="kArea">–</div><div class="l">panel area, m²</div><div class="s" id="kAreaS"></div></div>
           <div class="kpi wide"><div class="v" id="kMw">–</div><div class="l">measured capacity (low–high)</div><div class="s" id="kMid"></div></div>
         </div>
@@ -197,6 +204,8 @@ canvas.cap-labels{position:absolute;left:0;top:0;pointer-events:none}
           <label class="tog"><input type="checkbox" id="tLabels" checked> Capacity labels (from zoom 18)</label>
           <label class="tog" id="tOutLab"><input type="checkbox" id="tOut" checked> Panel outlines (from zoom 18)</label>
           <div class="tnote" id="outNote"></div>
+          <label class="tog"><input type="checkbox" id="tGaps" checked> Unscanned tiles next to solar (from zoom 17)</label>
+          <div class="tnote">Red squares: never downloaded, so any panels there are not counted.</div>
           <label class="tog"><input type="checkbox" id="tTiles"> Site tile squares (from zoom 17)</label>
           <label class="tog"><input type="checkbox" id="tCov"> Scanned tiles (coverage)</label>
           <label class="tog"><input type="checkbox" id="tChoro"> Area council totals (shaded)</label>
@@ -206,7 +215,8 @@ canvas.cap-labels{position:absolute;left:0;top:0;pointer-events:none}
         <h2>By area council</h2>
         <table id="lgaTable"><thead><tr><th>Council</th><th>Sites</th><th>MWp</th><th>Share</th></tr></thead><tbody></tbody><tfoot></tfoot></table>
 
-        <h2>Largest systems</h2>
+        <h2>Largest measured groups</h2>
+        <div class="tnote">Touching solar tiles are grouped. Many groups continue into tiles we did not scan, so these are lower bounds.</div>
         <ul class="list" id="topList"></ul>
 
         <h2>Legend</h2>
@@ -227,7 +237,7 @@ const $=id=>document.getElementById(id);
 function fatal(t){$("loading").textContent=t;}
 if(!window.L){fatal("The map library did not load. Check that the vendor folder was uploaded with the page.");return;}
 if(location.protocol==="file:"){fatal("Open this map through a web server, not as a file. See README_DEPLOY.md (for a quick test: python3 -m http.server in this folder).");return;}
-fetch("data.json?v=b7033c7242").then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.json();})
+fetch("data.json?v=d51f18c37d").then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.json();})
   .then(D=>{$("loading").remove();start(D);})
   .catch(e=>{fatal("Could not load the map data (data.json): "+e.message);if(window.console)console.warn(e);});
 
@@ -252,6 +262,16 @@ const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},se
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 const byTile=new Map();for(let i=0;i<NS;i++)byTile.set(S.x[i]+"/"+S.y[i],i);
+// groups of touching solar tiles, and which neighbouring tiles were scanned
+const G=D.sysGroups, GM=G.map(()=>[]);for(let i=0;i<NS;i++)GM[S.grp2[i]].push(i);
+const gMid=g=>G[g][1]*KWP_MID;
+const ringSeen=new Set();for(let k=0;k<D.ringScanned.length;k+=2)ringSeen.add(D.ringScanned[k]+"/"+D.ringScanned[k+1]);
+const NB8=[[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]];
+// neighbour state: 2 = solar tile, 1 = scanned (no solar), 0 = never scanned
+const nbState=(x,y)=>byTile.has(x+"/"+y)?2:ringSeen.has(x+"/"+y)?1:0;
+function groupRing(g){const own=new Set(GM[g].map(i=>S.x[i]+"/"+S.y[i])),out=new Map();
+  for(const i of GM[g])for(const [dx,dy] of NB8){const x=S.x[i]+dx,y=S.y[i]+dy,k=x+"/"+y;if(own.has(k)||out.has(k))continue;out.set(k,[x,y,nbState(x,y)]);}
+  return [...out.values()];}
 const cellMap=new Map();for(const c of D.cells)cellMap.set(c[0]+"/"+c[1],c);
 
 // ---------------------------------------------------------------- zoom levels
@@ -439,7 +459,10 @@ function makeMarker(i){
     color:S.kind[i]?"#111":"#fff",weight:S.kind[i]?2:1.4,opacity:1};
   const m=S.kind[i]?new SquareMarker([S.lat[i],S.lon[i]],o):L.circleMarker([S.lat[i],S.lon[i]],o);
   m.on("click",e=>{L.DomEvent.stopPropagation(e);selectSite(i,false);});
-  m.bindTooltip(()=>kwFmt(mid[i])+" kWp · "+(S.kind[i]?"ground":"rooftop"),{direction:"top",offset:[0,-6]});
+  m.bindTooltip(()=>{const g=S.grp2[i],n=G[g][0];
+    return kwFmt(mid[i])+" kWp in this tile · "+(S.kind[i]?"ground":"rooftop")+
+      (n>1?"<br>Group of "+n+" touching tiles: "+kwFmt(gMid(g))+" kWp":"")+
+      (S.nu[i]?"<br><span style='opacity:.75'>"+S.nu[i]+" of 8 neighbouring tiles not scanned</span>":"");},{direction:"top",offset:[0,-6]});
   return m;
 }
 for(let i=0;i<NS;i++)markers[i]=makeMarker(i);
@@ -468,13 +491,28 @@ function rebuildClusters(){
     const sz=Math.round(Math.min(50,22+Math.sqrt(b.n)*1.9));
     const ic=L.divIcon({className:"",html:'<div class="cl" style="width:'+sz+'px;height:'+sz+'px">'+fmt(b.n)+'</div>',iconSize:[sz,sz]});
     const m=L.marker([b.la/b.n,b.lo/b.n],{icon:ic,pane:"markerPane",keyboard:false,title:""});
-    m.bindTooltip(fmt(b.n)+" sites · "+(b.kw>=1000?fmt(b.kw/1000,2)+" MWp":fmt(b.kw,0)+" kWp")+" (middle)<br><span style='opacity:.7'>Click to zoom in</span>",{direction:"top",offset:[0,-sz/2]});
+    m.bindTooltip(fmt(b.n)+" solar tiles · "+(b.kw>=1000?fmt(b.kw/1000,2)+" MWp":fmt(b.kw,0)+" kWp")+" (middle)<br><span style='opacity:.7'>Click to zoom in</span>",{direction:"top",offset:[0,-sz/2]});
     m.on("click",()=>{
       const bb=L.latLngBounds(b.ids.map(i=>[S.lat[i],S.lon[i]]));
       const tz=Math.min(map.getBoundsZoom(bb.pad(0.15)),POINT_ZOOM+1);
       map.flyTo(bb.getCenter(),Math.max(tz,map.getZoom()+2),{duration:.6});
     });
     clusterLayer.addLayer(m);
+  }
+}
+// unscanned neighbours of visible solar tiles: these were never downloaded, so panels there are not counted
+const gapLayer=L.layerGroup().addTo(map);
+const GAP_STYLE={renderer:tileRenderer,interactive:false,color:"#ff5c38",weight:1.2,dashArray:"4 3",opacity:.9,fill:true,fillColor:"#ff5c38",fillOpacity:.08};
+function rebuildGaps(){
+  gapLayer.clearLayers();
+  if(!map.hasLayer(gapLayer)||!map.hasLayer(sitesRoot)||map.getZoom()<TILESQ_ZOOM)return;
+  const vb=map.getBounds().pad(0.3),done=new Set();let n=0;
+  for(const i of filtered){
+    if(!vb.contains([S.lat[i],S.lon[i]])||!S.nu[i])continue;
+    for(const [dx,dy] of NB8){const x=S.x[i]+dx,y=S.y[i]+dy,k=x+"/"+y;
+      if(done.has(k))continue;done.add(k);
+      if(nbState(x,y)===0){gapLayer.addLayer(L.rectangle(tileBounds(x,y),GAP_STYLE));n++;}}
+    if(n>3000)break;
   }
 }
 function rebuildTileSquares(){
@@ -585,11 +623,11 @@ function updateMode(){
   const z=map.getZoom();
   if(z>=POINT_ZOOM){ if(!sitesRoot.hasLayer(pointLayer))sitesRoot.addLayer(pointLayer); }
   else if(sitesRoot.hasLayer(pointLayer)) sitesRoot.removeLayer(pointLayer);
-  updateMarkerSize();rebuildClusters();rebuildTileSquares();rebuildOutlines();
+  updateMarkerSize();rebuildClusters();rebuildTileSquares();rebuildGaps();rebuildOutlines();
   if(selected>=0)drawSelection(selected);
 }
 map.on("zoomend",updateMode);
-map.on("moveend",()=>{rebuildTileSquares();rebuildOutlines();});
+map.on("moveend",()=>{rebuildTileSquares();rebuildGaps();rebuildOutlines();});
 
 // ---------------------------------------------------------------- coverage grid (z16 cells)
 const COVC=["#c7f0ff","#7fd3f5","#38a9e0","#1f6fc4","#163f9a"];
@@ -656,9 +694,10 @@ function applyFilters(keepSel){
   }
   filtered.sort((a,b)=>mid[a]-mid[b]); // big ones drawn last (on top)
   $("kSites").textContent=fmt(filtered.length);
-  $("kSplit").textContent=fmt(roof)+" rooftop · "+fmt(gr)+" ground";
+  const gSet=new Set();for(const i of filtered)gSet.add(S.grp2[i]);
+  $("kSplit").textContent=fmt(roof)+" rooftop · "+fmt(gr)+" ground · "+fmt(gSet.size)+" groups of touching tiles";
   $("kArea").textContent=fmt(m2);
-  $("kAreaS").textContent=filtered.length?("average "+fmt(m2/filtered.length,1)+" m² per site"):"";
+  $("kAreaS").textContent=filtered.length?("average "+fmt(m2/filtered.length,1)+" m² per solar tile"):"";
   $("kMw").textContent=lo>=1000||hi>=1000?(fmt(lo/1000,2)+"–"+fmt(hi/1000,2)+" MWp"):(fmt(lo,0)+"–"+fmt(hi,0)+" kWp");
   const md=m2*KWP_MID;
   $("kMid").textContent="middle "+(md>=1000?fmt(md/1000,2)+" MWp":fmt(md,0)+" kWp")+" at 0.185 kWp/m²";
@@ -669,8 +708,13 @@ function applyFilters(keepSel){
     return '<tr data-l="'+i+'"'+(F.lga===i?' class="sel"':'')+'><td>'+esc(D.lgaNames[i])+'</td><td>'+fmt(t.n)+'</td><td title="'+fmt(t.lo/1000,2)+'–'+fmt(t.hi/1000,2)+' MWp">'+fmt(t.mid/1000,2)+'</td><td>'+fmt(100*t.mid/totAll,0)+'%</td></tr>';}).join("");
   const tn=lgaTot.reduce((a,t)=>a+t.n,0);
   $("lgaTable").tFoot.innerHTML='<tr><td>All councils</td><td>'+fmt(tn)+'</td><td>'+fmt(totAll/1000,2)+'</td><td></td></tr>';
-  const top=filtered.slice(-10).reverse();
-  $("topList").innerHTML=top.length?top.map((i,r)=>'<li data-i="'+i+'"><span class="rk">'+(r+1)+'</span><span class="sw'+(S.kind[i]?' sq':'')+'"></span><span><span>'+(S.kind[i]?"Ground":"Rooftop")+'</span><br><span class="meta">'+esc(D.lgaNames[S.lga[i]])+' · '+fmt(S.m2[i],0)+' m²</span></span><span class="kw">'+kwFmt(mid[i])+' kWp</span></li>').join(""):'<li>No sites match the filters.</li>';
+  // largest groups among the filtered tiles (group total over its filtered tiles; the biggest tile is the one opened)
+  const gAgg=new Map();
+  for(const i of filtered){const g=S.grp2[i];let a=gAgg.get(g);if(!a){a={g:g,kw:0,m2:0,n:0,top:i,ground:0};gAgg.set(g,a);}
+    a.kw+=mid[i];a.m2+=S.m2[i];a.n++;if(S.kind[i])a.ground++;if(mid[i]>mid[a.top])a.top=i;}
+  const top=[...gAgg.values()].sort((a,b)=>b.kw-a.kw).slice(0,10);
+  $("topList").innerHTML=top.length?top.map((a,r)=>{const i=a.top,gap=G[a.g][4];
+    return '<li data-i="'+i+'"><span class="rk">'+(r+1)+'</span><span class="sw'+(a.ground*2>a.n?' sq':'')+'"></span><span><span>'+(a.n>1?fmt(a.n)+" tiles":"1 tile")+(gap?' · <span style="color:#ff5c38">'+gap+' next to it not scanned</span>':'')+'</span><br><span class="meta">'+esc(D.lgaNames[S.lga[i]])+' · '+fmt(a.m2,0)+' m²</span></span><span class="kw">'+kwFmt(a.kw)+' kWp</span></li>';}).join(""):'<li>No sites match the filters.</li>';
   rebuildPoints();updateMode();updateChoro();labelLayer.redraw();
   if(!keepSel&&selected>=0&&!pass(selected))closeSite();
 }
@@ -689,17 +733,18 @@ $("reset").addEventListener("click",()=>{F.kind="all";F.bands=new Set([0,1,2,3,4
 $("topList").addEventListener("click",e=>{const li=e.target.closest("li[data-i]");if(li)selectSite(+li.dataset.i,true);});
 
 // layer toggles, kept in sync with the Leaflet layer control
-const overlays={"Solar sites":sitesRoot,"Capacity labels (zoom 18+)":labelLayer};
+const overlays={"Solar sites":sitesRoot,"Capacity labels (zoom 18+)":labelLayer,"Unscanned tiles next to solar (zoom 17+)":gapLayer};
 if(D.outlines)overlays["Panel outlines (zoom 18+)"]=outlineLayer;
 Object.assign(overlays,{"Site tile squares (zoom 17+)":tileSqLayer,"Scanned tiles (coverage)":covLayer,"Area council totals (shaded)":choroLayer,"FCT and council borders":bndLayer,"Place names (Esri)":placeNames});
 L.control.layers(null,overlays,{position:"topright",collapsed:true}).addTo(map);
-const togs={tSites:sitesRoot,tLabels:labelLayer,tTiles:tileSqLayer,tCov:covLayer,tChoro:choroLayer,tBnd:bndLayer};
+const togs={tSites:sitesRoot,tLabels:labelLayer,tGaps:gapLayer,tTiles:tileSqLayer,tCov:covLayer,tChoro:choroLayer,tBnd:bndLayer};
 if(D.outlines)togs.tOut=outlineLayer;
 for(const id in togs){$(id).addEventListener("change",e=>{e.target.checked?map.addLayer(togs[id]):map.removeLayer(togs[id]);});}
 map.on("layeradd layerremove",e=>{
   const l=e.layer;
   if(l===sitesRoot)labelLayer.redraw();
   if(l===tileSqLayer)rebuildTileSquares();
+  if(l===gapLayer||l===sitesRoot)rebuildGaps();
   if(l===outlineLayer)rebuildOutlines();
   for(const id in togs)if(togs[id]===l)$(id).checked=map.hasLayer(l);
 });
@@ -711,7 +756,9 @@ $("legend").innerHTML=
  '<div class="it"><span class="cl" style="width:22px;height:22px;font-size:10px">12</span>Group of nearby sites (below zoom 16); click to zoom in</div>'+
  '<div class="it"><span class="lab">6.4 kWp</span>Capacity, middle estimate (from zoom 18)</div>'+
  '<div class="it"><span class="sw outl"></span>Panel outline traced by the model (from zoom 18)</div>'+
- '<div class="it"><span class="sw tile"></span>Zoom-20 tile of the selected site (about 38 × 38 m)</div>'+
+ '<div class="it"><span class="sw tile"></span>Zoom-20 tiles of the selected group (about 38 × 38 m each)</div>'+
+ '<div class="it"><span class="sw gap"></span>Next to solar but never scanned: panels here are not counted (from zoom 17)</div>'+
+ '<div class="it"><span class="sw seen"></span>Next to the selected group, scanned, no solar found</div>'+
  '<div><div class="it">Share of tiles scanned per cell (~2.4 km cells when zoomed out, ~600 m from zoom 13)</div><div class="ramp">'+COVC.map(c=>'<span style="background:'+c+'"></span>').join("")+'</div>'+
  '<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--ink3)"><span>&lt;2%</span><span>2–6%</span><span>6–20%</span><span>20–40%</span><span>&gt;40%</span></div></div>';
 
@@ -723,9 +770,10 @@ $("about").innerHTML=[
   "All figures are measured from satellite imagery (Google zoom-20 tiles, about 15 cm per pixel). A person confirmed the solar at every site.",
   "Capacity is an estimate from panel area: 0.17–0.20 kWp per m² (low–high). Single figures, such as the labels on the map, use the middle value, 0.185 kWp per m².",
   "Only "+pctScanned+"% of settled tiles were scanned ("+fmt(T.tilesScanned)+" of "+fmt(T.tilesSettled)+"). Places with no sites may not have been scanned. Turn on “Scanned tiles” to see where we looked.",
-  fmt(T.noOutline)+" confirmed sites have no outline: the model did not trace their panels, so they count as 0 kWp. The measured total is a little low because of this.",
+  "Each marker is one zoom-20 tile, about 38 × 38 m, and its capacity counts only the panels inside that square. A large roof or plant covers many tiles. Touching solar tiles are grouped ("+fmt(T.groups)+" groups from "+fmt(T.sites)+" tiles), but the sample skipped most tiles, so many systems continue into tiles we never scanned (red squares when zoomed in). Their real size can be much bigger than shown.",
+  fmt(T.noOutline)+" confirmed tiles have no outline: the model did not trace their panels, so they count as 0 kWp. The measured total is a little low because of this.",
   "Panel outlines, where shown, are the model’s own traces. The background imagery may be newer or older than the imagery the model used, so panels can look shifted or different.",
-  "Sites include solar on private homes. This page is for internal use and is not listed in search engines."
+  "The map shows solar on private homes. This page is for internal use and is not listed in search engines."
 ].map(t=>"<li>"+esc(t)+"</li>").join("");
 
 // ---------------------------------------------------------------- site view
@@ -737,9 +785,17 @@ function flyVisible(ll,z){const h=sheetPx();if(!h){map.flyTo(ll,z,{duration:.8})
 function viewVisible(ll,z){const h=sheetPx();const p=map.project(ll,z).add([0,h/2]);map.setView(map.unproject(p,z),z,{animate:false});}
 function fitVisible(b,opt){map.fitBounds(b,Object.assign({paddingTopLeft:[10,10],paddingBottomRight:[10,10+sheetPx()]},opt||{}));}
 function flyBoundsVisible(b){map.flyToBounds(b,{duration:.7,paddingTopLeft:[10,10],paddingBottomRight:[10,10+sheetPx()]});}
+function groupBounds(g){let b=null;for(const i of GM[g]){const t=tileBounds(S.x[i],S.y[i]);b=b?b.extend(t):t;}return b;}
 function drawSelection(i){
   selLayer.clearLayers();
-  selLayer.addLayer(L.rectangle(tileBounds(S.x[i],S.y[i]),{renderer:tileRenderer,interactive:false,color:"#00e5ff",weight:1.5,opacity:1,fill:false}));
+  const g=S.grp2[i];
+  // the group's neighbours: never scanned (red) or scanned with no solar (thin white)
+  for(const [x,y,st] of groupRing(g)){
+    if(st===0)selLayer.addLayer(L.rectangle(tileBounds(x,y),Object.assign({},GAP_STYLE,{fill:false,weight:2,opacity:1})));
+    else if(st===1)selLayer.addLayer(L.rectangle(tileBounds(x,y),{renderer:tileRenderer,interactive:false,color:"#ffffff",weight:1,opacity:.85,fill:false}));
+  }
+  for(const j of GM[g])if(j!==i)selLayer.addLayer(L.rectangle(tileBounds(S.x[j],S.y[j]),{renderer:tileRenderer,interactive:false,color:"#00e5ff",weight:1.2,opacity:.8,dashArray:"3 3",fill:false}));
+  selLayer.addLayer(L.rectangle(tileBounds(S.x[i],S.y[i]),{renderer:tileRenderer,interactive:false,color:"#00e5ff",weight:2,opacity:1,fill:false}));
   const r=curRadius(i)+5;
   selLayer.addLayer(L.circleMarker([S.lat[i],S.lon[i]],{renderer:siteRenderer,interactive:false,radius:r,color:"#000",weight:5,opacity:.55,fill:false}));
   selLayer.addLayer(L.circleMarker([S.lat[i],S.lon[i]],{renderer:siteRenderer,interactive:false,radius:r,color:"#ffffff",weight:2.5,fill:false}));
@@ -758,11 +814,15 @@ function selectSite(i,fly){
   const lat=S.lat[i],lon=S.lon[i];
   let h='<button class="back" id="back">← Back to dashboard</button>'+
     '<div class="sh"><span class="sw'+(S.kind[i]?' sq':'')+'" style="width:16px;height:16px"></span><b style="font-size:16px">'+(S.kind[i]?"Ground-mounted solar":"Rooftop solar")+'</b><span class="badge">'+esc(D.lgaNames[S.lga[i]])+'</span></div>'+
-    '<div class="big">'+kwFmt(mid[i])+' <small>kWp (middle estimate)</small></div>'+
+    '<div class="big">'+kwFmt(mid[i])+' <small>kWp in this tile (middle estimate)</small></div>'+
     '<div style="color:var(--ink2);font-variant-numeric:tabular-nums">Range '+kwFmt(S.lo[i])+'–'+kwFmt(S.hi[i])+' kWp (0.17–0.20 kWp per m²)</div>';
-  if(S.m2[i]===0)h+='<div class="warn">A person confirmed solar here, but the model did not outline the panels, so this site counts as 0 kWp. '+fmt(T.noOutline)+' sites are like this.</div>';
+  const g=S.grp2[i],gn=G[g][0],gGap=G[g][4],gSeen=G[g][5];
+  if(gn>1)h+='<div class="info">This tile is one of <b>'+gn+'</b> touching solar tiles. Group total: <b>'+kwFmt(gMid(g))+' kWp</b> (range '+kwFmt(G[g][2])+'–'+kwFmt(G[g][3])+' kWp), '+fmt(G[g][1],0)+' m² of panels.</div>';
+  else h+='<div class="info">The figure above covers only this 38 m tile.</div>';
+  if(gGap)h+='<div class="gapwarn"><b>'+gGap+'</b> tile'+(gGap===1?'':'s')+' next to '+(gn>1?'this group':'this tile')+' were never scanned (red squares on the map)'+(gSeen?'; '+gSeen+' were scanned and had no solar':'')+'. If the panels continue into the red squares, the real system is bigger than measured here.</div>';
+  if(S.m2[i]===0)h+='<div class="warn">A person confirmed solar here, but the model did not outline the panels, so this tile counts as 0 kWp. '+fmt(T.noOutline)+' tiles are like this.</div>';
   h+='<div class="kv">'+
-    '<div class="k">Panel area</div><div class="v">'+fmt(S.m2[i],1)+' m²</div>'+
+    '<div class="k">Panel area</div><div class="v">'+fmt(S.m2[i],1)+' m² (this tile)</div>'+
     '<div class="k">Type</div><div class="v">'+(S.kind[i]?"Ground-mounted":"Rooftop")+'</div>'+
     '<div class="k">Area council</div><div class="v">'+esc(D.lgaNames[S.lga[i]])+'</div>'+
     '<div class="k">Tile ID (z20)</div><div class="v">'+S.x[i]+' / '+S.y[i]+'</div>'+
@@ -774,11 +834,13 @@ function selectSite(i,fly){
     '<div class="k">Used for</div><div class="v">'+(S.test[i]?"Held-out test set (never used in training)":"Training and labelling")+'</div>'+
     '<div class="k">Labelling batch</div><div class="v">'+esc(D.batches[S.bat[i]])+'</div>'+
     '<div class="k">Around this tile</div><div class="v">'+fmt(cellN)+' of 256 tiles scanned in this ~600 m cell; '+fmt(cellSolar)+' with solar</div>'+
-    '</div><div class="btns"><button class="btn pri" id="zoomTo">Zoom to panels</button>'+
+    '</div><div class="btns"><button class="btn pri" id="zoomTo">Zoom to panels</button>'+(gn>1||gGap?'<button class="btn" id="showGrp">Show group and gaps</button>':'')+
     '<a class="btn" href="'+gmaps(lat,lon)+'" target="_blank" rel="noopener">Open in Google Maps ↗</a></div>';
   $("siteView").innerHTML=h;$("dash").style.display="none";$("siteView").style.display="block";$("scroll").scrollTop=0;
   $("back").onclick=closeSite;
   $("zoomTo").onclick=()=>zoomToPanels(i);
+  if($("showGrp"))$("showGrp").onclick=()=>{if(isPhone()){panel.classList.remove("full");panel.classList.add("min");}
+    drawSelection(i);const b=groupBounds(g).pad(1.1);fitVisible(b,{maxZoom:20});};
   if(isPhone())panel.classList.remove("full","min");
   if(fly)flyVisible([lat,lon],Math.max(map.getZoom(),18));
 }
