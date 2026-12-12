@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<meta name="description" content="Pilot map of solar PV systems in Abuja (FCT, Nigeria), found in satellite imagery and checked by people. Capacity is estimated from measured panel area.">
+<meta name="description" content="Map of solar PV systems in Abuja (FCT, Nigeria), found in satellite imagery of every settled tile and checked by people. Capacity is estimated from measured panel area.">
 <meta name="theme-color" content="#0b7a5a">
-<title>Abuja Solar Map · DeepSolar Nigeria pilot</title>
+<title>Abuja Solar Map · DeepSolar Nigeria</title>
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon.png" type="image/png" sizes="32x32">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
@@ -162,7 +162,7 @@ canvas.cap-labels{position:absolute;left:0;top:0;pointer-events:none}
     <button class="handle" id="handle" aria-label="Expand or collapse panel"><span></span></button>
     <div class="ph">
       <h1>DeepSolar Nigeria · Abuja solar map</h1>
-      <div class="sub">Solar PV found in satellite imagery of the FCT and checked by people. Pilot for REA.</div>
+      <div class="sub">Solar PV found in satellite imagery of the FCT and checked by people. Census of the settled area, for REA.</div>
       <form class="search" id="searchForm" autocomplete="off">
         <input id="q" type="search" placeholder="lat, lon  or  tile x/y (z20)" aria-label="Search coordinates, tile ID or area council">
         <button type="submit">Go</button>
@@ -237,7 +237,7 @@ const $=id=>document.getElementById(id);
 function fatal(t){$("loading").textContent=t;}
 if(!window.L){fatal("The map library did not load. Check that the vendor folder was uploaded with the page.");return;}
 if(location.protocol==="file:"){fatal("Open this map through a web server, not as a file. See README_DEPLOY.md (for a quick test: python3 -m http.server in this folder).");return;}
-fetch("data.json?v=d51f18c37d").then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.json();})
+fetch("data.json?v=census1").then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.json();})
   .then(D=>{$("loading").remove();start(D);})
   .catch(e=>{fatal("Could not load the map data (data.json): "+e.message);if(window.console)console.warn(e);});
 
@@ -296,7 +296,7 @@ new Box({position:"bottomleft",el:gLogoEl}).addTo(map);
 L.DomEvent.disableClickPropagation(gCopyEl);
 L.control.scale({position:"bottomright",imperial:false}).addTo(map);
 const attrCtl=L.control.attribution({position:"bottomright"}).addTo(map);
-attrCtl.addAttribution("Solar sites: DeepSolar Nigeria pilot (REA)");
+attrCtl.addAttribution("Solar sites: DeepSolar Nigeria (REA)");
 
 // Esri has no z19 imagery outside central Abuja. With blankTile=false it returns 404 there, and we draw the best lower-zoom tile, enlarged.
 const ESRI="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/";
@@ -633,8 +633,8 @@ map.on("moveend",()=>{rebuildTileSquares();rebuildGaps();rebuildOutlines();});
 const COVC=["#c7f0ff","#7fd3f5","#38a9e0","#1f6fc4","#163f9a"];
 const COVB=[0.02,0.06,0.2,0.4,2];
 const covColor=sh=>{let k=0;while(sh>COVB[k])k++;return COVC[k];};
-const cells14=(()=>{const m=new Map();for(const c of D.cells){const k=(c[0]>>2)+"/"+(c[1]>>2);let a=m.get(k);if(!a){a=[c[0]>>2,c[1]>>2,0];m.set(k,a);}a[2]+=c[2]+c[3]+c[4]+c[5];}return [...m.values()];})();
-const cells16=D.cells.map(c=>[c[0],c[1],c[2]+c[3]+c[4]+c[5]]);
+const cells14=(()=>{const m=new Map();for(const c of D.cells){const k=(c[0]>>2)+"/"+(c[1]>>2);let a=m.get(k);if(!a){a=[c[0]>>2,c[1]>>2,0];m.set(k,a);}a[2]+=c[2]+c[3]+c[4]+c[5]+(c[7]||0);}return [...m.values()];})();
+const cells16=D.cells.map(c=>[c[0],c[1],c[2]+c[3]+c[4]+c[5]+(c[7]||0)]);
 const covLevel=z=>z<=12?14:16;
 const CovLayer=L.GridLayer.extend({
   createTile:function(coords){
@@ -765,12 +765,13 @@ $("legend").innerHTML=
 // context line and about note (numbers from the data)
 const pctScanned=Math.round(100*T.tilesScanned/T.tilesSettled);
 $("ctx").textContent=fmt(T.lo,2)+"–"+fmt(T.hi,2)+" MWp measured in "+fmt(T.tilesScanned)+" scanned tiles, about "+pctScanned+"% of the FCT's "+fmt(T.tilesSettled)+
-  " settled tiles. Estimate for all settled tiles: about 175 MWp (likely 120–190 MWp), scaled up from this sample.";
+  " settled tiles. With an estimate of the solar the detector missed: "+fmt(T.corrLo,0)+"–"+fmt(T.corrHi,0)+" MWp (ESTIMATE)."+(T.unanswered?" Provisional: "+fmt(T.unanswered)+" census tiles were not yet checked by a person.":"");
 $("about").innerHTML=[
   "All figures are measured from satellite imagery (Google zoom-20 tiles, about 15 cm per pixel). A person confirmed the solar at every site.",
   "Capacity is an estimate from panel area: 0.17–0.20 kWp per m² (low–high). Single figures, such as the labels on the map, use the middle value, 0.185 kWp per m².",
-  "Only "+pctScanned+"% of settled tiles were scanned ("+fmt(T.tilesScanned)+" of "+fmt(T.tilesSettled)+"). Places with no sites may not have been scanned. Turn on “Scanned tiles” to see where we looked.",
-  "Each marker is one zoom-20 tile, about 38 × 38 m, and its capacity counts only the panels inside that square. A large roof or plant covers many tiles. Touching solar tiles are grouped ("+fmt(T.groups)+" groups from "+fmt(T.sites)+" tiles), but the sample skipped most tiles, so many systems continue into tiles we never scanned (red squares when zoomed in). Their real size can be much bigger than shown.",
+  "Two surveys: a sample of "+fmt(T.sampleSites)+" sites ("+fmt(T.sampleLo,2)+"–"+fmt(T.sampleHi,2)+" MWp) from 162,568 tiles, then a census of the rest of the settled area in December 2026 ("+fmt(T.censusSites)+" sites, "+fmt(T.censusLo,2)+"–"+fmt(T.censusHi,2)+" MWp). Together "+pctScanned+"% of settled tiles were scanned ("+fmt(T.tilesScanned)+" of "+fmt(T.tilesSettled)+"); the rest have no buildings in the building map, and checks of 361 such blocks found no solar. Turn on “Scanned tiles” to see where we looked.",
+  "In the census a detector scored every tile and people checked every tile it flagged ("+fmt(T.precision*100,1)+"% of them were solar), plus samples of lower-scoring tiles. From those samples, solar the detector missed in tiles nobody checked is ESTIMATED at "+fmt(T.missLo,1)+"–"+fmt(T.missHi,1)+" MWp (± "+fmt(T.corrSe,1)+" MWp). It is in the corrected total but not on the map.",
+  "Each marker is one zoom-20 tile, about 38 × 38 m, and its capacity counts only the panels inside that square. A large roof or plant covers many tiles. Touching solar tiles are grouped ("+fmt(T.groups)+" groups from "+fmt(T.sites)+" tiles), and a few systems continue into tiles that were never scanned (red squares when zoomed in). Their real size can be bigger than shown.",
   fmt(T.noOutline)+" confirmed tiles have no outline: the model did not trace their panels, so they count as 0 kWp. The measured total is a little low because of this.",
   "Panel outlines, where shown, are the model’s own traces. The background imagery may be newer or older than the imagery the model used, so panels can look shifted or different.",
   "The map shows solar on private homes. This page is for internal use and is not listed in search engines."
@@ -810,8 +811,8 @@ function refreshSiteOutlineLine(){const e=$("outlineV");if(e&&selected>=0)e.text
 function selectSite(i,fly){
   selected=i;drawSelection(i);labelLayer.redraw();
   const c=cellMap.get((S.x[i]>>4)+"/"+(S.y[i]>>4));
-  const cellN=c?c[2]+c[3]+c[4]+c[5]:0, cellSolar=c?c[6]:0;
-  const lat=S.lat[i],lon=S.lon[i];
+  const cellN=c?c[2]+c[3]+c[4]+c[5]+(c[7]||0):0, cellSolar=c?c[6]:0;
+  const lat=S.lat[i],lon=S.lon[i],isCen=D.groups[S.grp[i]].startsWith("Census");
   let h='<button class="back" id="back">← Back to dashboard</button>'+
     '<div class="sh"><span class="sw'+(S.kind[i]?' sq':'')+'" style="width:16px;height:16px"></span><b style="font-size:16px">'+(S.kind[i]?"Ground-mounted solar":"Rooftop solar")+'</b><span class="badge">'+esc(D.lgaNames[S.lga[i]])+'</span></div>'+
     '<div class="big">'+kwFmt(mid[i])+' <small>kWp in this tile (middle estimate)</small></div>'+
@@ -826,13 +827,13 @@ function selectSite(i,fly){
     '<div class="k">Type</div><div class="v">'+(S.kind[i]?"Ground-mounted":"Rooftop")+'</div>'+
     '<div class="k">Area council</div><div class="v">'+esc(D.lgaNames[S.lga[i]])+'</div>'+
     '<div class="k">Tile ID (z20)</div><div class="v">'+S.x[i]+' / '+S.y[i]+'</div>'+
-    '<div class="k">Sample group</div><div class="v">'+esc(D.groups[S.grp[i]])+'</div>'+
+    '<div class="k">Survey</div><div class="v">'+esc(D.groups[S.grp[i]])+'</div>'+
     '<div class="k">Panel outline</div><div class="v" id="outlineV">'+esc(outlineLine(i))+'</div>'+
     '<div class="k">Coordinates</div><div class="v">'+lat.toFixed(6)+', '+lon.toFixed(6)+'</div>'+
     '<div class="k">Checked by</div><div class="v">'+esc(D.sources[S.src[i]])+'</div>'+
-    '<div class="k">Settlement type</div><div class="v">'+esc(D.strata[S.str[i]].split(" · ")[0])+'</div>'+
-    '<div class="k">Used for</div><div class="v">'+(S.test[i]?"Held-out test set (never used in training)":"Training and labelling")+'</div>'+
-    '<div class="k">Labelling batch</div><div class="v">'+esc(D.batches[S.bat[i]])+'</div>'+
+    (isCen?'':'<div class="k">Settlement type</div><div class="v">'+esc(D.strata[S.str[i]].split(" · ")[0])+'</div>')+
+    '<div class="k">Used for</div><div class="v">'+(isCen?"Census measurement (not used in training)":S.test[i]?"Held-out test set (never used in training)":"Training and labelling")+'</div>'+
+    '<div class="k">Labelling batch</div><div class="v">'+esc(D.batches[S.bat[i]])+(isCen?'.zip':'')+'</div>'+
     '<div class="k">Around this tile</div><div class="v">'+fmt(cellN)+' of 256 tiles scanned in this ~600 m cell; '+fmt(cellSolar)+' with solar</div>'+
     '</div><div class="btns"><button class="btn pri" id="zoomTo">Zoom to panels</button>'+(gn>1||gGap?'<button class="btn" id="showGrp">Show group and gaps</button>':'')+
     '<a class="btn" href="'+gmaps(lat,lon)+'" target="_blank" rel="noopener">Open in Google Maps ↗</a></div>';
@@ -893,7 +894,7 @@ map.on("click",e=>{
   if(map.getZoom()<=12){const p=map.project(e.latlng,14),cx=Math.floor(p.x/256),cy=Math.floor(p.y/256);const a=cells14.find(c=>c[0]===cx&&c[1]===cy);
     L.popup({maxWidth:260}).setLatLng(e.latlng).setContent(a?('<b>~2.4 km cell</b><br>'+fmt(a[2])+' of 4,096 tiles scanned ('+fmt(100*a[2]/4096,1)+'%)<br><span style="opacity:.7">Zoom in for ~600 m cells</span>'):'<b>Not scanned</b><br>No tiles downloaded in this ~2.4 km cell.').openOn(map);return;}
   const p=map.project(e.latlng,16),cx=Math.floor(p.x/256),cy=Math.floor(p.y/256),c=cellMap.get(cx+"/"+cy);
-  const html=c?('<b>~600 m cell '+cx+'/'+cy+' (z16)</b><br>'+fmt(c[2]+c[3]+c[4]+c[5])+' of 256 tiles scanned<br>Pool '+c[2]+' · FCT random '+c[3]+' · settled random '+c[4]+' · known solar '+c[5]+'<br>'+c[6]+' with confirmed solar'):'<b>Not scanned</b><br>No tiles downloaded in this ~600 m cell.';
+  const html=c?('<b>~600 m cell '+cx+'/'+cy+' (z16)</b><br>'+fmt(c[2]+c[3]+c[4]+c[5]+(c[7]||0))+' of 256 tiles scanned<br>Census '+(c[7]||0)+' · sample: pool '+c[2]+' · FCT random '+c[3]+' · settled random '+c[4]+' · known solar '+c[5]+'<br>'+c[6]+' with confirmed solar'):'<b>Not scanned</b><br>No tiles downloaded in this ~600 m cell.';
   L.popup({maxWidth:260}).setLatLng(e.latlng).setContent(html).openOn(map);
 });
 
