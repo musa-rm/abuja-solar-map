@@ -237,7 +237,7 @@ const $=id=>document.getElementById(id);
 function fatal(t){$("loading").textContent=t;}
 if(!window.L){fatal("The map library did not load. Check that the vendor folder was uploaded with the page.");return;}
 if(location.protocol==="file:"){fatal("Open this map through a web server, not as a file. See README_DEPLOY.md (for a quick test: python3 -m http.server in this folder).");return;}
-fetch("data.json?v=census3").then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.json();})
+fetch("data.json?v=census4").then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.json();})
   .then(D=>{$("loading").remove();start(D);})
   .catch(e=>{fatal("Could not load the map data (data.json): "+e.message);if(window.console)console.warn(e);});
 
@@ -765,17 +765,17 @@ $("legend").innerHTML=
 // context line and about note (numbers from the data)
 const pctScanned=Math.round(100*T.tilesScanned/T.tilesSettled);
 $("ctx").textContent=fmt(T.lo,2)+"–"+fmt(T.hi,2)+" MWp measured in "+fmt(T.tilesScanned)+" scanned tiles, about "+pctScanned+"% of the FCT's "+fmt(T.tilesSettled)+
-  " settled tiles. With an estimate of the solar the detector missed: "+fmt(T.corrLo,0)+"–"+fmt(T.corrHi,0)+" MWp (ESTIMATE)."+(T.unanswered?" Provisional: "+fmt(T.unanswered)+" census tiles were not yet checked by a person.":"");
+  " settled tiles. Adding estimates of solar the detector missed and of panels the outline tool missed: "+fmt(T.corrLo,0)+"–"+fmt(T.corrHi,0)+" MWp (ESTIMATE)."+(T.unanswered?" Provisional: "+fmt(T.unanswered)+" census tiles were not yet checked by a person.":"");
 $("about").innerHTML=[
   "All figures are measured from satellite imagery (Google zoom-20 tiles, about 15 cm per pixel). A person confirmed the solar at every site.",
   "Capacity is an estimate from panel area: 0.17–0.20 kWp per m² (low–high). Single figures, such as the labels on the map, use the middle value, 0.185 kWp per m².",
   "Two surveys: a sample of "+fmt(T.sampleSites)+" sites ("+fmt(T.sampleLo,2)+"–"+fmt(T.sampleHi,2)+" MWp) from 162,568 tiles, then a census of the rest of the settled area in December 2026 ("+fmt(T.censusSites)+" sites, "+fmt(T.censusLo,2)+"–"+fmt(T.censusHi,2)+" MWp). Together "+pctScanned+"% of settled tiles were scanned ("+fmt(T.tilesScanned)+" of "+fmt(T.tilesSettled)+"); the rest have no buildings in the building map, and checks of 361 such blocks found no solar. Turn on “Scanned tiles” to see where we looked.",
   "In the census a detector scored every tile and people checked every tile it flagged ("+fmt(T.precision*100,1)+"% of them were solar), plus samples of lower-scoring tiles. From those samples, solar the detector missed in tiles nobody checked is ESTIMATED at "+fmt(T.missLo,1)+"–"+fmt(T.missHi,1)+" MWp (± "+fmt(T.corrSe,1)+" MWp). It is in the corrected total but not on the map.",
+  (T.zeroN?fmt(T.zeroN)+" confirmed solar tiles came out at 0 m² because the outline tool missed their panels; they count as 0 kWp on the map. Hand tracings of a sample of them average about 7.7 m² each, so about "+fmt(T.zeroLo,1)+"–"+fmt(T.zeroHi,1)+" MWp is added to the corrected total as an ESTIMATE.":""),
+  "Outlines can sit up to about 2 m off the panels in the picture. Panel areas are measured on one Google image (Static Maps) and the map shows another, taken from a slightly different angle, so rooftop panels appear shifted between them. The measurements are not affected.",
   "Each marker is one zoom-20 tile, about 38 × 38 m, and its capacity counts only the panels inside that square. A large roof or plant covers many tiles. Touching solar tiles are grouped ("+fmt(T.groups)+" groups from "+fmt(T.sites)+" tiles), and a few systems continue into tiles that were never scanned (red squares when zoomed in). Their real size can be bigger than shown.",
-  fmt(T.noOutline)+" confirmed tiles have no outline: the model did not trace their panels, so they count as 0 kWp. The measured total is a little low because of this.",
-  "Panel outlines, where shown, are the model’s own traces. The background imagery may be newer or older than the imagery the model used, so panels can look shifted or different.",
   "The map shows solar on private homes. This page is for internal use and is not listed in search engines."
-].map(t=>"<li>"+esc(t)+"</li>").join("");
+].filter(Boolean).map(t=>"<li>"+esc(t)+"</li>").join("");
 
 // ---------------------------------------------------------------- site view
 const panel=$("panel");
