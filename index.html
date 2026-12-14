@@ -237,7 +237,7 @@ const $=id=>document.getElementById(id);
 function fatal(t){$("loading").textContent=t;}
 if(!window.L){fatal("The map library did not load. Check that the vendor folder was uploaded with the page.");return;}
 if(location.protocol==="file:"){fatal("Open this map through a web server, not as a file. See README_DEPLOY.md (for a quick test: python3 -m http.server in this folder).");return;}
-fetch("data.json?v=census2").then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.json();})
+fetch("data.json?v=census3").then(r=>{if(!r.ok)throw new Error("HTTP "+r.status);return r.json();})
   .then(D=>{$("loading").remove();start(D);})
   .catch(e=>{fatal("Could not load the map data (data.json): "+e.message);if(window.console)console.warn(e);});
 
